@@ -442,6 +442,7 @@ test('objective guard seeds pending inbox entries but still waits for their clai
   assert.equal(guard.handleClaimed(agent, queued('s1', '插话补充 B')), true)
   assert.equal(guard.recordFor('s2').objective, '原目标')
   assert.deepEqual(guard.recordFor('s2').constraints, ['排队补充 A', '插话补充 B'])
+  await guard.flush()
 })
 
 test('inbox preservation keeps disposed queue while leaving user Stop clearing untouched', () => {
@@ -516,6 +517,12 @@ test('search methods expose indexed hits, apply visible-session access, and scop
   const harness = makeHarness([])
   const calls = []
   const querySignal = new AbortController().signal
+  const hit = (id, seq, snippet, hidden = false) => ({
+    header: { id, cwd: hidden ? 'D:\\other' : 'D:\\work' },
+    live: true,
+    persisted: true,
+    bestMatch: { sessionId: id, seq, type: 'user/message', time: 200 + seq, surface: 'current', snippet },
+  })
   harness.ctx.get = name => {
     if (name === 'sessionQuery') {
       return {
@@ -536,17 +543,26 @@ test('search methods expose indexed hits, apply visible-session access, and scop
         },
         async searchSessions(request, exec) {
           calls.push({ kind: 'sessions', request, signal: exec.signal })
+          if (request.cursor === undefined) {
+            return {
+              items: [
+                hit('visible', 7, 'visible hit'),
+                hit('hidden', 8, 'hidden hit', true),
+              ],
+              nextCursor: 'page-2',
+            }
+          }
+          if (request.cursor !== 'page-2') throw new Error(`unexpected search cursor: ${request.cursor}`)
           return {
             items: [
-              { header: { id: 'visible', cwd: 'D:\\work' }, live: true, persisted: true, bestMatch: { sessionId: 'visible', seq: 7, type: 'user/message', time: 200, surface: 'current', snippet: 'visible hit' } },
-              { header: { id: 'hidden', cwd: 'D:\\other' }, live: false, persisted: true, bestMatch: { sessionId: 'hidden', seq: 8, type: 'user/message', time: 201, surface: 'current', snippet: 'hidden hit' } },
+              hit('visible-two', 9, 'visible hit two'),
+              hit('hidden-two', 10, 'hidden hit two', true),
             ],
-            nextCursor: 'next',
           }
         },
       }
     }
-    if (name === 'remoteAccess') return { allows: resource => resource.id === 'visible' }
+    if (name === 'remoteAccess') return { allows: resource => resource.id.startsWith('visible') }
     return undefined
   }
   const service = createQueueReorderService(harness.ctx)
@@ -555,20 +571,35 @@ test('search methods expose indexed hits, apply visible-session access, and scop
   assert.deepEqual(calls[0].request, { sessionId: 's', query: '长江', limit: 5 })
   assert.equal(calls[0].signal, querySignal)
   const across = await service.searchSessions({ query: ' defense ', scope: 'all', limit: 4 }, querySignal)
-  assert.deepEqual(across, { items: [{ sessionId: 'visible', seq: 7, type: 'user/message', time: 200, snippet: 'visible hit', cwd: 'D:\\work', live: true }], hasMore: true })
+  assert.deepEqual(across, {
+    items: [
+      { sessionId: 'visible', seq: 7, type: 'user/message', time: 207, snippet: 'visible hit', cwd: 'D:\\work', live: true },
+      { sessionId: 'visible-two', seq: 9, type: 'user/message', time: 209, snippet: 'visible hit two', cwd: 'D:\\work', live: true },
+    ],
+    hasMore: false,
+  })
   assert.deepEqual(calls[1].request, { query: 'defense', limit: 4 })
+  assert.deepEqual(calls[2].request, { query: 'defense', limit: 4, cursor: 'page-2' })
   const legacyAcross = await service.searchSessions({ query: 'legacy' }, querySignal)
   assert.deepEqual(legacyAcross, across)
-  assert.deepEqual(calls[2].request, { query: 'legacy', limit: 20 })
+  assert.deepEqual(calls[3].request, { query: 'legacy', limit: 20 })
+  assert.deepEqual(calls[4].request, { query: 'legacy', limit: 20, cursor: 'page-2' })
   const project = await service.searchSessions({ query: ' defense ', scope: 'project', sessionId: 's', limit: 3 }, querySignal)
-  assert.deepEqual(project, { items: [{ sessionId: 'visible', seq: 7, type: 'user/message', time: 200, snippet: 'visible hit', cwd: 'D:\\work', live: true }], hasMore: true })
-  assert.deepEqual(calls[3], { kind: 'filter', filters: [{ kind: 'id', values: ['s'] }], signal: querySignal })
-  assert.deepEqual(calls[4].request, {
+  assert.deepEqual(project, across)
+  assert.deepEqual(calls[5], { kind: 'filter', filters: [{ kind: 'id', values: ['s'] }], signal: querySignal })
+  assert.deepEqual(calls[6].request, {
     query: 'defense',
     limit: 3,
     sessionFilters: [{ kind: 'cwd', values: ['D:\\work'] }],
   })
-  assert.equal(calls[4].signal, querySignal)
+  assert.deepEqual(calls[7].request, {
+    query: 'defense',
+    limit: 3,
+    cursor: 'page-2',
+    sessionFilters: [{ kind: 'cwd', values: ['D:\\work'] }],
+  })
+  assert.equal(calls[6].signal, querySignal)
+  assert.equal(calls[7].signal, querySignal)
   await assert.rejects(service.searchInSession({ sessionId: 's', query: '   ' }), /must not be blank/)
   await assert.rejects(service.searchSessions({ query: 'x', limit: 51 }), /integer from 1 to 50/)
   await assert.rejects(service.searchInSession({ sessionId: 's', query: 'x', extra: true }), /unexpected/)
@@ -581,6 +612,104 @@ test('search methods expose indexed hits, apply visible-session access, and scop
   await assert.rejects(service.searchSessions({ query: 'x', scope: 'project', sessionId: 'no-cwd' }), /has no project directory/)
   harness.ctx.get = () => undefined
   await assert.rejects(createQueueReorderService(harness.ctx).searchSessions({ query: 'x' }), /unavailable/)
+})
+
+test('searchSessions keeps looking past denied sessions, stops at the visible limit, and reports remaining page hits', async () => {
+  const harness = makeHarness([])
+  const calls = []
+  const hit = (id, seq) => ({
+    header: { id, cwd: 'D:\\work' },
+    live: true,
+    persisted: true,
+    bestMatch: { sessionId: id, seq, type: 'user/message', time: 300 + seq, surface: 'current', snippet: id },
+  })
+  harness.ctx.get = name => {
+    if (name === 'sessionQuery') {
+      return {
+        async searchSessions(request, exec) {
+          calls.push({ request, signal: exec.signal })
+          if (request.cursor === undefined) {
+            return { items: [hit('hidden-a', 1), hit('hidden-b', 2), hit('visible-a', 3)], nextCursor: 'page-2' }
+          }
+          if (request.cursor !== 'page-2') throw new Error(`unexpected search cursor: ${request.cursor}`)
+          return { items: [hit('visible-b', 4), hit('visible-c', 5), hit('visible-d', 6)] }
+        },
+      }
+    }
+    if (name === 'remoteAccess') return { allows: resource => resource.id.startsWith('visible') }
+    return undefined
+  }
+  const service = createQueueReorderService(harness.ctx)
+  const signal = new AbortController().signal
+
+  // The page stops after the third visible result. A visible fourth result
+  // remains in the same page even though the backend supplied no next cursor.
+  const limited = await service.searchSessions({ query: 'hit', limit: 3 }, signal)
+  assert.deepEqual(limited.items.map(item => item.sessionId), ['visible-a', 'visible-b', 'visible-c'])
+  assert.equal(limited.hasMore, true)
+  assert.deepEqual(calls.map(call => call.request), [
+    { query: 'hit', limit: 3 },
+    { query: 'hit', limit: 3, cursor: 'page-2' },
+  ])
+  assert.equal(calls[0].signal, signal)
+  assert.equal(calls[1].signal, signal)
+
+  calls.length = 0
+  const all = await service.searchSessions({ query: 'hit', limit: 4 }, signal)
+  assert.deepEqual(all.items.map(item => item.sessionId), ['visible-a', 'visible-b', 'visible-c', 'visible-d'])
+  assert.equal(all.hasMore, false)
+  assert.equal(calls.length, 2)
+
+  calls.length = 0
+  const none = await service.searchSessions({ query: 'hit' }, signal)
+  assert.deepEqual(none, {
+    items: [
+      { sessionId: 'visible-a', seq: 3, type: 'user/message', time: 303, snippet: 'visible-a', cwd: 'D:\\work', live: true },
+      { sessionId: 'visible-b', seq: 4, type: 'user/message', time: 304, snippet: 'visible-b', cwd: 'D:\\work', live: true },
+      { sessionId: 'visible-c', seq: 5, type: 'user/message', time: 305, snippet: 'visible-c', cwd: 'D:\\work', live: true },
+      { sessionId: 'visible-d', seq: 6, type: 'user/message', time: 306, snippet: 'visible-d', cwd: 'D:\\work', live: true },
+    ],
+    hasMore: false,
+  })
+})
+
+test('searchSessions filters through the invocation-bound Context and supports traceable Cordis services', async () => {
+  const harness = makeHarness([])
+  const base = {
+    get(name) {
+      if (name === 'sessionQuery') {
+        return {
+          async searchSessions() {
+            return {
+              items: ['allowed', 'denied'].map((id, index) => ({
+                header: { id, cwd: 'D:\\work' },
+                live: true,
+                persisted: true,
+                bestMatch: { sessionId: id, seq: index + 1, type: 'user/message', time: 400 + index, surface: 'current', snippet: id },
+              })),
+            }
+          },
+        }
+      }
+      if (name === 'remoteAccess') return { allows: () => true }
+      return undefined
+    },
+  }
+  const service = createQueueReorderService(base)
+  assert.deepEqual(service[Symbol.for('cordis.tracker')], { associate: 'queueReorder', property: 'ctx' })
+  assert.equal(service.ctx, base)
+
+  // A Cordis proxy gives each Remote call a shadow `this` whose `ctx` carries
+  // that invocation. Its remoteAccess sees only one of these two sessions.
+  const invocation = {
+    get(name) {
+      if (name === 'remoteAccess') return { allows: resource => resource.id === 'allowed' }
+      return base.get(name)
+    },
+  }
+  const result = await service.searchSessions.call({ ctx: invocation }, { query: 'hit', limit: 5 })
+  assert.deepEqual(result.items.map(item => item.sessionId), ['allowed'])
+  assert.equal(result.hasMore, false)
 })
 
 test('default permission persists, serializes writes, and reports selectable presets', async (t) => {
@@ -912,6 +1041,7 @@ test('workspace default applies to matching unrecorded sessions and falls back w
   const calls = []
   const warnings = []
   const recordedBySession = new Map()
+  const turnsBySession = new Map()
   let available = true
   let configError = false
   const ctx = {
@@ -929,6 +1059,13 @@ test('workspace default applies to matching unrecorded sessions and falls back w
           },
         }
       }
+      if (name === 'agents') {
+        return {
+          turnBoundaryOf(session) {
+            return { openTurnStartSeq: null, lastTurn: turnsBySession.get(session) ?? 0 }
+          },
+        }
+      }
       if (name === 'sessionProjections') {
         return {
           getProjections(session) {
@@ -943,6 +1080,7 @@ test('workspace default applies to matching unrecorded sessions and falls back w
   const makeAgent = (id, cwd, extra = {}) => {
     const session = { header: { cwd, ...(extra.origin === undefined ? {} : { origin: extra.origin }) }, inheritedEventCount: 0 }
     recordedBySession.set(session, extra.recorded ?? null)
+    turnsBySession.set(session, extra.turns ?? 0)
     return {
       id,
       session,
@@ -960,11 +1098,15 @@ test('workspace default applies to matching unrecorded sessions and falls back w
   const explicit = makeAgent('explicit', 'C:\\work\\one', { recorded: { provider: 'p', model: 'explicit' } })
   const other = makeAgent('other', 'C:\\work\\two')
   const child = makeAgent('child', 'C:\\work\\one', { origin: 'subagent' })
+  const side = makeAgent('side', 'C:\\work\\one', { origin: 'side' })
+  const started = makeAgent('started-unrecorded', 'C:\\work\\one', { turns: 2 })
   const member = makeAgent('member', 'C:\\elsewhere')
   assert.equal(await service.applyWorkspaceDefaultModel(fresh), true)
   assert.equal(await service.applyWorkspaceDefaultModel(explicit), false)
   assert.equal(await service.applyWorkspaceDefaultModel(other), false)
   assert.equal(await service.applyWorkspaceDefaultModel(child), false)
+  assert.equal(await service.applyWorkspaceDefaultModel(side), false)
+  assert.equal(await service.applyWorkspaceDefaultModel(started), false)
   assert.equal(await service.applyWorkspaceDefaultModel(member), true)
   assert.deepEqual(calls.map(call => call.id).sort(), ['fresh', 'member'])
   assert.deepEqual(calls.map(call => call.selection), [defaultSelection, defaultSelection])
@@ -1157,7 +1299,7 @@ test('apply wires workspace defaults into existing and created sessions and logs
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 10)
+  assert.equal(TYPERT.invocations.length, 12)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -1211,6 +1353,24 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.deepEqual(permissionSet.parameters[0].codec.create().parse({ value: '' }), { value: '' })
   assert.throws(() => permissionSet.parameters[0].codec.create().parse({ value: 1 }), TypeError)
   assert.throws(() => permissionSet.parameters[0].codec.create().parse({ value: 'auto', extra: true }), TypeError)
+  const workspaceGet = TYPERT.invocations[10]
+  const workspaceSet = TYPERT.invocations[11]
+  assert.deepEqual([workspaceGet.method, workspaceSet.method], ['getWorkspaceDefaultModel', 'setWorkspaceDefaultModel'])
+  assert.deepEqual(workspaceGet.parameters[0].codec.create().parse({ workspaceId: 'w1' }), { workspaceId: 'w1' })
+  assert.deepEqual(workspaceSet.parameters[0].codec.create().parse({ workspaceId: 'w1', selection: null }), { workspaceId: 'w1', selection: null })
+  assert.deepEqual(workspaceSet.parameters[0].codec.create().parse({
+    workspaceId: 'w1',
+    selection: { provider: 'p', model: 'm', reasoningEffort: 'high' },
+  }), {
+    workspaceId: 'w1',
+    selection: { provider: 'p', model: 'm', reasoningEffort: 'high' },
+  })
+  assert.throws(() => workspaceGet.parameters[0].codec.create().parse({ workspaceId: '' }), TypeError)
+  assert.throws(() => workspaceSet.parameters[0].codec.create().parse({ workspaceId: 'w1' }), TypeError)
+  assert.throws(() => workspaceSet.parameters[0].codec.create().parse({
+    workspaceId: 'w1',
+    selection: { provider: 'p', model: 'm', extra: true },
+  }), TypeError)
 })
 
 test('the Client factory mounts the matching Remote and replaces the queue dock', async () => {
@@ -1225,7 +1385,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     assert.equal(name, 'react')
     return react
   })
-  assert.deepEqual(plugin.inject, ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation'])
+  assert.deepEqual(plugin.inject, ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'])
 
   let mounted
   let editedRequest
@@ -1237,6 +1397,9 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const loadedThrough = []
   let steeredRequest
   let localeRegistration
+  let menuRegistration
+  let workspaceModelLoadRequest
+  let workspaceModelSaveRequest
   const slotInjections = []
   const slotRegistrations = []
   const sentTexts = []
@@ -1274,10 +1437,21 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
         localeRegistration = { namespace, dicts }
         return () => {}
       },
+      bind(namespace) {
+        return key => `${namespace}:${key}`
+      },
     },
     effect(callback, label) {
-      assert.equal(label, 'queue-reorder: dictionaries')
-      dictionaryDisposer = callback()
+      const result = callback()
+      if (label === 'queue-reorder: dictionaries') dictionaryDisposer = result
+      else assert.equal(label, 'queue-reorder: workspace default model menu')
+      return result
+    },
+    contextMenus: {
+      register(contribution) {
+        menuRegistration = contribution
+        return () => {}
+      },
     },
     slots: {
       inject(slotName, callback) {
@@ -1348,11 +1522,22 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
       steeredRequest = request
       return { ok: true, value: { accepted: true } }
     },
+    getWorkspaceDefaultModel: async (request) => {
+      workspaceModelLoadRequest = request
+      return { ok: true, value: { workspaceId: request.workspaceId, selection: null, catalog: { groups: [], failures: [], default: null } } }
+    },
+    setWorkspaceDefaultModel: async (request) => {
+      workspaceModelSaveRequest = request
+      return { ok: true, value: { workspaceId: request.workspaceId, selection: request.selection, catalog: { groups: [], failures: [], default: null } } }
+    },
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 10)
-  assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), ['move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer', 'getDefaultPermission', 'setDefaultPermission'])
+  assert.equal(mounted.descriptors.length, 12)
+  assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
+    'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
+    'getDefaultPermission', 'setDefaultPermission', 'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel',
+  ])
   assert.equal(mounted.descriptors[0].service, 'queueReorder')
   assert.equal(mounted.descriptors[0].method, 'move')
   assert.equal(mounted.descriptors[0].parameters[0].codec.mode, 'strict')
@@ -1372,13 +1557,33 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(mounted.descriptors[8].parameters.length, 0)
   assert.deepEqual(mounted.descriptors[9].parameters[0].codec.create().parse({ value: 'auto' }), { value: 'auto' })
   assert.throws(() => mounted.descriptors[9].parameters[0].codec.create().parse({ value: 'auto', extra: true }), TypeError)
+  assert.equal(mounted.descriptors[10].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[10].parameters[0].codec.create().parse({ workspaceId: 'w1' }), { workspaceId: 'w1' })
+  assert.equal(mounted.descriptors[11].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[11].parameters[0].codec.create().parse({
+    workspaceId: 'w1',
+    selection: { provider: 'p', model: 'm' },
+  }), { workspaceId: 'w1', selection: { provider: 'p', model: 'm' } })
   assert.equal(localeRegistration.namespace, 'queueReorder')
   assert.equal(typeof localeRegistration.dicts.zh['queue.dragHint'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['queue.dragHint'], 'string')
   assert.equal(typeof localeRegistration.dicts.zh['permissions.title'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['permissions.title'], 'string')
   assert.ok(dictionaryDisposer)
-  assert.deepEqual(slotInjections.map(injection => injection.slotName), ['settings.general.group.display.item', 'plugins.bundle.config', 'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left'])
+  assert.ok(menuRegistration)
+  assert.equal(menuRegistration.id, 'queue-reorder.workspace-default-model')
+  assert.equal(menuRegistration.target, 'workspace')
+  assert.equal(menuRegistration.order, 150)
+  const menuActions = menuRegistration.resolve({ workspaceId: 'w1', displayTitle: 'Workspace', path: 'C:\\work\\one' })
+  assert.equal(menuActions.length, 1)
+  assert.equal(menuActions[0].id, 'default-model')
+  assert.equal(menuActions[0].label, 'queueReorder:workspaceModel.menu')
+  assert.equal(typeof menuActions[0].run, 'function')
+  assert.deepEqual(slotInjections.map(injection => injection.slotName), [
+    'shell.overlay', 'settings.general.group.display.item', 'plugins.bundle.config',
+    'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
+  ])
+  const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
   const permissionRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-default-permission')
   const bundleConfigRegistration = slotRegistrations.find(entry => entry.options.name === 'plugins.bundle.config')
   const queueRegistration = slotRegistrations.find(entry => entry.options.id === 'queue')
@@ -1391,6 +1596,27 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.ok(macroRegistration)
   assert.ok(searchRegistration)
   assert.ok(triggerRegistration)
+  assert.ok(workspaceModelRegistration)
+  assert.equal(workspaceModelRegistration.options.name, 'shell.overlay')
+  assert.equal(workspaceModelRegistration.options.order, 30)
+  assert.equal(workspaceModelRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof workspaceModelRegistration.component, 'function')
+  const workspaceModelInjected = workspaceModelRegistration.options.inject()
+  assert.deepEqual(await workspaceModelInjected.loadWorkspaceModel('w1'), {
+    workspaceId: 'w1',
+    selection: null,
+    catalog: { groups: [], failures: [], default: null },
+  })
+  assert.deepEqual(workspaceModelLoadRequest, { workspaceId: 'w1' })
+  assert.deepEqual(await workspaceModelInjected.saveWorkspaceModel({
+    workspaceId: 'w1',
+    selection: { provider: 'p', model: 'm' },
+  }), {
+    workspaceId: 'w1',
+    selection: { provider: 'p', model: 'm' },
+    catalog: { groups: [], failures: [], default: null },
+  })
+  assert.deepEqual(workspaceModelSaveRequest, { workspaceId: 'w1', selection: { provider: 'p', model: 'm' } })
   assert.equal(permissionRegistration.options.name, 'settings.general.group.display.item')
   assert.equal(permissionRegistration.options.order, 1)
   assert.equal(permissionRegistration.options.locale, 'queueReorder')

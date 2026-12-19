@@ -5,7 +5,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $resolved = [System.IO.Path]::GetFullPath($Target)
-if (-not $resolved.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
+$relative = [System.IO.Path]::GetRelativePath($root, $resolved)
+$separator = [System.IO.Path]::DirectorySeparatorChar
+if ([string]::IsNullOrEmpty($relative) -or $relative -eq '.' -or
+  $relative -eq '..' -or $relative.StartsWith("..$separator") -or
+  [System.IO.Path]::IsPathRooted($relative)) {
   throw "Test home must stay inside the workspace: $resolved"
 }
 if (Test-Path -LiteralPath $resolved) {

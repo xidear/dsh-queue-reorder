@@ -2,6 +2,8 @@
 
 环境：Windows，DSH `0.3.0-rc.4`（安装包 `app.asar` 源码与独立 CLI）。单元测试 `node --test test/plugin.test.mjs`：**24 / 24 通过**（2026-12-19；包含正常关闭队列修复、默认权限）。
 
+后续修复（2026-12-19）：`node --test test/plugin.test.mjs` **32 / 32 通过**。本轮修复覆盖 invocation-bound `remoteAccess` 会话过滤、跨页补齐可见搜索结果、已开始会话不被工作区默认模型覆盖、Typert/Client 过时断言，以及隔离测试目录白名单。并用安装包内 Cordis 4.2.1 运行时复核了普通 service 经 Cordis tracker 后可在 Remote 方法中读取调用绑定的 `this.ctx`。以下各节中的 24 / 24 是当时阶段的历史记录。
+
 ## 实际运行实例
 
 - 隔离 profile：`queuetest`（桌面 profile 之外）。为不干扰正在使用的 Desktop 实例，测试宿主的 `DSH_HOME` 指向 `D:/works/make-my-dsh-better/.testhome/.dsh`：复制 sessions / storages，profiles / attachments / docs / skills 用只读联接；sessions 是独立副本。

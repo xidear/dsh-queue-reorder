@@ -5,6 +5,9 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 
 const SERVICE_KEY = 'queueReorder'
+// Cordis uses this global symbol to recognise services whose methods read the
+// invocation-bound `this.ctx` (normally provided by the Service base class).
+const CORDIS_TRACKER = Symbol.for('cordis.tracker')
 
 export const inject = ['sessionController']
 
@@ -557,6 +560,7 @@ export function createQueueReorderService(ctx, options = {}) {
 
   const applyWorkspaceDefaultModel = async (agent) => {
     if (agent === null || typeof agent !== 'object' || agent.session?.header?.origin === 'subagent') return false
+    if (!isBlankMainSession(agent)) return false
     const workspaceId = findWorkspaceIdForAgent(agent)
     if (workspaceId === undefined) return false
     const selection = workspaceModels[workspaceId]
@@ -827,7 +831,11 @@ export function createQueueReorderService(ctx, options = {}) {
     async searchSessions(request, signal) {
       assertSearchSessionsRequest(request)
       signal?.throwIfAborted()
-      const sessionQuery = ctx.get('sessionQuery')
+      // Called by the API gateway on a Cordis service proxy, `this.ctx` is the
+      // invocation-bound Context. remoteAccess.allows() reads that Context, so
+      // keeping the closure `ctx` here would bypass non-owner session filters.
+      const callCtx = this?.ctx ?? ctx
+      const sessionQuery = callCtx.get('sessionQuery')
       if (sessionQuery === undefined) throw new Error('queueReorder: session search is unavailable')
       let sessionFilters
       if (request.scope === 'project') {
@@ -842,16 +850,26 @@ export function createQueueReorderService(ctx, options = {}) {
         }
         sessionFilters = [{ kind: 'cwd', values: [cwd] }]
       }
-      const page = await sessionQuery.searchSessions({
-        query: request.query.trim(),
-        ...(sessionFilters === undefined ? {} : { sessionFilters }),
-        limit: request.limit ?? 20,
-      }, { signal })
-      const access = ctx.get('remoteAccess')
-      return {
-        items: page.items
-          .filter(item => access === undefined || access.allows({ kind: 'session', id: item.header.id }))
-          .map(item => ({
+      const limit = request.limit ?? 20
+      const access = callCtx.get('remoteAccess')
+      const items = []
+      let cursor
+      let hasMore = false
+      for (;;) {
+        signal?.throwIfAborted()
+        const page = await sessionQuery.searchSessions({
+          query: request.query.trim(),
+          ...(sessionFilters === undefined ? {} : { sessionFilters }),
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
+        }, { signal })
+        signal?.throwIfAborted()
+        let index = 0
+        while (index < page.items.length && items.length < limit) {
+          const item = page.items[index]
+          index += 1
+          if (access !== undefined && !access.allows({ kind: 'session', id: item.header.id })) continue
+          items.push({
             sessionId: item.header.id,
             seq: item.bestMatch.seq,
             type: item.bestMatch.type,
@@ -859,8 +877,21 @@ export function createQueueReorderService(ctx, options = {}) {
             snippet: item.bestMatch.snippet,
             cwd: item.header.cwd ?? '',
             live: item.live,
-          })),
-        hasMore: page.nextCursor !== undefined,
+          })
+        }
+        if (index < page.items.length) {
+          // Stopped mid-page at `limit`: another visible hit may be in the
+          // remainder of this page even when the backend gives no cursor.
+          hasMore = true
+          break
+        }
+        cursor = page.nextCursor
+        hasMore = cursor !== undefined
+        if (items.length >= limit || cursor === undefined) break
+      }
+      return {
+        items,
+        hasMore,
       }
     },
     getDefaultPermission() {
@@ -921,6 +952,10 @@ export function createQueueReorderService(ctx, options = {}) {
     service,
     serviceKey: SERVICE_KEY,
     namespace: SERVICE_KEY,
+  })
+  service.ctx = ctx
+  Object.defineProperty(service, CORDIS_TRACKER, {
+    value: Object.freeze({ associate: SERVICE_KEY, property: 'ctx' }),
   })
   return service
 }
