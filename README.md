@@ -1,6 +1,6 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息拖动排序、空输入框连按两次 `Enter` 提交队首、保留图片/文件的文字编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与只读插件列表自动放行，和防御级“破甲”提示。
+DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、保留图片/文件的文字编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与只读插件列表自动放行，和防御级“破甲”提示。
 
 开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
@@ -30,6 +30,12 @@ DSH 增强插件：排队消息拖动排序、空输入框连按两次 `Enter` �
 5. 原生 `Cmd/Ctrl+Enter` 行为不变（运行中把所有排队消息一起插话发送）；队列下方的提示文案会显示“空输入框连按两次 Enter，提交队首消息”。
 
 底层新增 Host `queueReorder/submitFirst` 方法（请求体仅 `{ sessionId }`）：在 Host 侧原子读取 `next-turn` 队首、移出并立即提交，不依赖客户端猜测队首 ID。
+
+### 有旧队列时输入新消息并提交
+
+点过 Stop、重启后恢复，或队列在空闲会话中仍有待发送消息时，直接输入一条新消息并按普通 `Enter`（或点发送）：**新输入的消息先进入当前会话运行，旧队列保持原顺序留在队列中**；新回合结束后，旧队列再按原顺序继续。不会再出现“想发新消息，却先把旧队首带进会话”的情况。
+
+实现位于 Host 的 `installFollowupPriority(agent)`：DSH 原生 `agent.followup()` 会同步唤醒并领取队列，所以插件在空闲且 `next-turn` 非空时，先用持久 `agent/inbox/spliced` 暂时停放旧队列，调用原生 `followup` 让新消息优先被领取，随后把旧队列原样恢复到新消息之后（若新消息尚未领取则恢复到队首之下）。运行中的新消息仍按原生语义追加到队尾；空队列、`next-turn` 中没有旧消息、或正在运行的回合不受影响。空输入框连按两次 `Enter` 提交队首的行为也保持不变。
 
 ## 2. 编辑带图片或文件的排队消息
 
@@ -140,9 +146,9 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 node --test test/*.test.mjs
 ```
 
-测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-approval-ui.mjs` 验证审批卡与自动放行。
+测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-approval-ui.mjs` 验证审批卡与自动放行。
 
-当前单元测试 40 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 44 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 

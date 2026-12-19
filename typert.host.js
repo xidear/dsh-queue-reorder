@@ -847,6 +847,58 @@ export const APPROVAL_REVIEW_SET_DESCRIPTOR = Object.freeze({
   result: macroResultCodec('ApprovalReviewSettings'),
 })
 
+export function createApprovalAnalysisRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: approval analysis request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'callId') throw new TypeError(`queueReorder: unexpected approval analysis request field "${key}"`)
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: approval analysis sessionId must be a non-empty string')
+      }
+      if (typeof value.callId !== 'string' || value.callId.length === 0) {
+        throw new TypeError('queueReorder: approval analysis callId must be a non-empty string')
+      }
+      return { sessionId: value.sessionId, callId: value.callId }
+    },
+  }
+}
+
+const approvalAnalysisRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#ApprovalAnalysisRequest',
+  description: 'Session and tool-call identity whose command/script explanation is requested.',
+  create: createApprovalAnalysisRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      callId: { type: 'string', minLength: 1 },
+    },
+    required: ['sessionId', 'callId'],
+    additionalProperties: false,
+  },
+})
+
+export const APPROVAL_ANALYSIS_GET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getApprovalAnalysis`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getApprovalAnalysis',
+  description: 'Read the cached model explanation (actual script/command behavior, evidence lines, severity) for one pending approval call.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Session and call identity.',
+    wire: 'request',
+    source: 'json',
+    codec: approvalAnalysisRequestCodec,
+    strictCodec: approvalAnalysisRequestCodec,
+  }],
+  result: macroResultCodec('ApprovalAnalysis'),
+})
+
 const workspaceModelGetRequestCodec = Object.freeze({
   mode: 'strict',
   typeSymbol: 'dsh-queue-reorder#WorkspaceModelGetRequest',
@@ -949,6 +1001,7 @@ export const TYPERT = {
       APPROVAL_REVIEW_GET_DESCRIPTOR,
       APPROVAL_REVIEW_SET_DESCRIPTOR,
       QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
+      APPROVAL_ANALYSIS_GET_DESCRIPTOR,
     ]
   },
   model: { services: [], events: [], objects: [] },

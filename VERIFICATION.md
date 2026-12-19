@@ -1,6 +1,6 @@
 # 验证记录
 
-最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首，以及审批增强（人话标题、结构化审阅卡、只读插件列表自动放行）。`node test/plugin.test.mjs` **40 / 40 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡（插件列表、PowerShell 升权）和自动放行（见下文两节）。下面的 24 / 24、32 / 32、38 / 38 为各阶段历史记录。
+最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首，修复空闲旧队列下输入并提交新消息却先发送旧队首的问题，以及审批增强（人话标题、结构化审阅卡、只读插件列表自动放行）。`node test/plugin.test.mjs` **44 / 44 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了正常输入提交（Stop 后空闲与完整重启后两种场景）、连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡（插件列表、PowerShell 升权）和自动放行（见下文）。下面的 24 / 24、32 / 32、38 / 38、40 / 40 为各阶段历史记录。
 
 环境：Windows，DSH `0.3.0-rc.4`（安装包 `app.asar` 源码与独立 CLI）。单元测试 `node --test test/plugin.test.mjs`：**24 / 24 通过**（2026-12-19；包含正常关闭队列修复、默认权限）。
 
@@ -26,6 +26,18 @@
 - 两次 UI 实测控制台错误均为 0；截图见 `artifacts/submit-first-running.png`、`artifacts/submit-first-idle.png`（测试产物，git 忽略）。测试脚本为 `scripts/verify-submit-first-ui.mjs`，通过 CDP 连接（避免沙箱内 Node 启动子进程的命名管道限制）运行。
 - 过程中发现并修复：最初空闲分支直接 `followup(head)` 会在同步唤醒时先 claim 掉旧队首，导致实际提交的是第二条；现改为先 durable splice 停放其余项、唤醒队首后再把其余项放回，已验证只领取队首。该停放使用直接 `session.append('agent/inbox/spliced')`，避免触发其他插件对 `agent/inbox/discarded` 的副作用。
 - Desktop 热更新说明：修改 Host 后仅 Client 先更新时，双击 Enter 会触发新快捷键但旧 Host 没有 `submitFirst`，表现为 toast“提交队首失败，请重试。”。调用 `plugin_manager` 的 `set_bundle(dsh-queue-reorder, enabled=true)` 可让 HMR 重新协调并重载变化的 Host 模块（返回 `application: "applied"`、无冲突警告），随后无需重启 Desktop 即可使用；全新启动（或重启）也直接加载完整实现。
+
+## 1.3.0 空闲旧队列下，新输入并提交先于旧队首
+
+- 用户反馈与复现证据（Desktop 会话 `session-34dcd320-5c9c-4d1c-9cd3-f33ceb3365f5`）：turn 4 因 `disposed` 中止后队列保留；23:06:00 用户提交“继续”，日志 seq 1669 把“继续”插入 `next-turn` 的 start 1（旧队列首仍在，且是“所有页面问题很多,你需要逐个页面核对问题…”），seq 1670 `turn/start`，seq 1671 以 start 0 领取，seq 1673 的 `user/message` 是旧队首而不是“继续”。
+- 根因：DSH 原生 `agent.followup(message)` 在空闲时会同步追加并唤醒，`kick()` 的第一次 `claim('next-turn')` 立即领取队首；当 `next-turn` 里已有旧消息时，新输入被追加到队尾，旧队首反而先进入会话。
+- 修复：`index.js` 新增 `installFollowupPriority(agent)`（在既有 agent 列表与 `agent/created` 时安装）。仅当 `agent.status === 'idle'` 且 `next-turn` 非空时，包装后的 `followup` 先用直接 durable `session.append('agent/inbox/spliced', ...)` 停放旧队列，调用原生 `followup` 让新消息优先入队并被领取，再在 `finally` 中把旧队列原样恢复到新消息之后（新消息已领取则恢复到队首）。运行中、空队列、重复 id 等走原生路径；`submitFirst` 空闲分支先停放其余项后再调用 `followup`，与包装器不冲突。
+- 单测：`node test/plugin.test.mjs` **44 / 44 通过**。新增 `followup priority makes a new idle message start before an existing queue`，覆盖空闲旧队列先领新消息并恢复旧队列、唤醒延迟时旧队列恢复在新消息之后、重复安装幂等、运行中仍追加队尾且不写 splice。
+- 真实 GUI 实测（Edge 159 + CDP，1280×800；隔离 `DSH_HOME=.testhome-followup/.dsh`、profile `followup`、端口 60381，宿主使用安装包内 DSH `0.3.0-rc.4`，未触碰 Desktop profile）：
+  - Stop 后空闲（会话 `session-e5b14909-1983-4018-8be5-efc114a70199`）：运行中排队 `FUP_OLD_A`、`FUP_OLD_B`，点 Stop 后 UI 保留 `[FUP_OLD_A, FUP_OLD_B]`；在输入框输入 `FUP_NEW_C` 并普通 `Enter`，队列仍为 `[FUP_OLD_A, FUP_OLD_B]`，会话立刻运行 `FUP_NEW_C`。日志 seq 21 停放旧队列，seq 22 插入 `FUP_NEW_C`，turn 2 start 后 seq 24 只领取新消息，seq 25 恢复旧队列；`turn 2 / step 1` 的 `user/message` 是 `FUP_NEW_C`，之后 turn 3、turn 4 才依次领取 `FUP_OLD_A`、`FUP_OLD_B`。回复出现顺序为 `FUP_NEW_C_OK → FUP_OLD_A_OK → FUP_OLD_B_OK`，控制台错误 0；截图 `artifacts/followup-priority-after-submit.png`、`artifacts/followup-priority-complete.png`。
+  - 完整重启后（会话 `session-eeb3dc42-ad9a-45fd-a897-bd0df9395a52`）：先排队 `RESTART_OLD_A`、`RESTART_OLD_B` 并 Stop，强制结束隔离宿主后在同一 `DSH_HOME` 重启；重新打开后展开队列仍是 `[RESTART_OLD_A, RESTART_OLD_B]`。输入 `RESTART_NEW_C` 并普通 `Enter` 后，队列仍保留两项，回复顺序为 `RESTART_NEW_C_OK → RESTART_OLD_A_OK → RESTART_OLD_B_OK`，控制台错误 0；日志 seq 23 停放旧队列，seq 24 插入新消息，turn 2 start 后 seq 26 领取新消息，seq 27 恢复旧队列，`turn 2 / step 1` 的 `user/message` 为 `RESTART_NEW_C`，turn 3、turn 4 才分别领取旧队列 A、B。截图 `artifacts/followup-restart-after-submit.png`、`artifacts/followup-restart-complete.png`。
+  - 回归：在同一新宿主重跑连续两次 `Enter` 的 UI 测试，运行中只提交 `RUN_HEAD_A` 后留 `RUN_TAIL_B`，Stop 后空闲只提交 `IDLE_HEAD_C` 后留 `IDLE_TAIL_D`，均按序收到回复且控制台错误 0（`artifacts/submit-first-ui.json`）。
+- 提示：Desktop 的 profile junction 指向本仓库，改动的 Host 代码需重启 Desktop（或让 `plugin_manager` 重载插件）后才会加载。
 
 ## 1.3.0 审批增强（可读审批卡 + 只读插件列表自动放行）
 
