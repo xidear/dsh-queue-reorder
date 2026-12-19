@@ -1,0 +1,737 @@
+export const QUEUE_REORDER_PACKAGE = 'dsh-queue-reorder'
+export const QUEUE_REORDER_SERVICE = 'queueReorder'
+export const QUEUE_REORDER_ENDPOINT = 'queueReorder/move'
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function createQueueReorderRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'itemId' && key !== 'toIndex') {
+          throw new TypeError(`queueReorder: unexpected request field "${key}"`)
+        }
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: sessionId must be a non-empty string')
+      }
+      if (typeof value.itemId !== 'string' || value.itemId.length === 0) {
+        throw new TypeError('queueReorder: itemId must be a non-empty string')
+      }
+      if (!Number.isSafeInteger(value.toIndex) || value.toIndex < 0) {
+        throw new TypeError('queueReorder: toIndex must be a non-negative safe integer')
+      }
+      return { sessionId: value.sessionId, itemId: value.itemId, toIndex: value.toIndex }
+    },
+  }
+}
+
+export function createQueueEditRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: edit request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'itemId' && key !== 'text') {
+          throw new TypeError(`queueReorder: unexpected edit request field "${key}"`)
+        }
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: sessionId must be a non-empty string')
+      }
+      if (typeof value.itemId !== 'string' || value.itemId.length === 0) {
+        throw new TypeError('queueReorder: itemId must be a non-empty string')
+      }
+      if (typeof value.text !== 'string') {
+        throw new TypeError('queueReorder: text must be a string')
+      }
+      return { sessionId: value.sessionId, itemId: value.itemId, text: value.text }
+    },
+  }
+}
+
+export function createQueueEditResultSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value) || value.accepted !== true) {
+        throw new TypeError('queueReorder: edit result must be accepted')
+      }
+      return { accepted: true }
+    },
+  }
+}
+
+export function createQueueSteerRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: steer request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'itemId') {
+          throw new TypeError(`queueReorder: unexpected steer request field "${key}"`)
+        }
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: sessionId must be a non-empty string')
+      }
+      if (typeof value.itemId !== 'string' || value.itemId.length === 0) {
+        throw new TypeError('queueReorder: itemId must be a non-empty string')
+      }
+      return { sessionId: value.sessionId, itemId: value.itemId }
+    },
+  }
+}
+
+export function createMacroSaveRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: macro request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'id' && key !== 'name' && key !== 'text') {
+          throw new TypeError(`queueReorder: unexpected macro request field "${key}"`)
+        }
+      }
+      if (value.id !== undefined && (typeof value.id !== 'string' || value.id.length === 0)) {
+        throw new TypeError('queueReorder: macro id must be a non-empty string when present')
+      }
+      if (typeof value.name !== 'string' || value.name.trim().length === 0) {
+        throw new TypeError('queueReorder: macro name must not be blank')
+      }
+      if (value.name.trim().length > 120) throw new TypeError('queueReorder: macro name is too long')
+      if (typeof value.text !== 'string' || value.text.trim().length === 0) {
+        throw new TypeError('queueReorder: macro text must not be blank')
+      }
+      if (value.text.length > 50000) throw new TypeError('queueReorder: macro text is too long')
+      return {
+        ...(value.id === undefined ? {} : { id: value.id }),
+        name: value.name,
+        text: value.text,
+      }
+    },
+  }
+}
+
+export function createMacroDeleteRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: macro delete request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'id') throw new TypeError(`queueReorder: unexpected macro delete field "${key}"`)
+      }
+      if (typeof value.id !== 'string' || value.id.length === 0) {
+        throw new TypeError('queueReorder: macro id must be a non-empty string')
+      }
+      return { id: value.id }
+    },
+  }
+}
+
+export function createQueueReorderResultSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value) || value.accepted !== true) {
+        throw new TypeError('queueReorder: result must be accepted')
+      }
+      if (!Number.isSafeInteger(value.index) || value.index < 0) {
+        throw new TypeError('queueReorder: result index must be a non-negative safe integer')
+      }
+      return { accepted: true, index: value.index }
+    },
+  }
+}
+
+const requestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueReorderRequest',
+  description: 'Session, pending next-turn message, and its final zero-based position.',
+  create: createQueueReorderRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      itemId: { type: 'string', minLength: 1 },
+      toIndex: { type: 'integer', minimum: 0 },
+    },
+    required: ['sessionId', 'itemId', 'toIndex'],
+    additionalProperties: false,
+  },
+})
+
+const resultCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueReorderResult',
+  description: 'Whether the reorder committed and the message position after the move.',
+  create: createQueueReorderResultSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      accepted: { type: 'boolean', const: true },
+      index: { type: 'integer', minimum: 0 },
+    },
+    required: ['accepted', 'index'],
+    additionalProperties: false,
+  },
+})
+
+const editRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueEditRequest',
+  description: 'Session, pending next-turn message, and its replacement text.',
+  create: createQueueEditRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      itemId: { type: 'string', minLength: 1 },
+      text: { type: 'string' },
+    },
+    required: ['sessionId', 'itemId', 'text'],
+    additionalProperties: false,
+  },
+})
+
+const editResultCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueEditResult',
+  description: 'Whether the queued message text was updated.',
+  create: createQueueEditResultSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      accepted: { type: 'boolean', const: true },
+    },
+    required: ['accepted'],
+    additionalProperties: false,
+  },
+})
+
+const steerRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueSteerRequest',
+  description: 'Session and pending next-turn message selected for steering.',
+  create: createQueueSteerRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      itemId: { type: 'string', minLength: 1 },
+    },
+    required: ['sessionId', 'itemId'],
+    additionalProperties: false,
+  },
+})
+
+const steerResultCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueSteerResult',
+  description: 'Whether the selected queue item was accepted for steering.',
+  create: createQueueEditResultSchema,
+})
+
+export const QUEUE_REORDER_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#${QUEUE_REORDER_ENDPOINT}`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'move',
+  description: 'Move a pending next-turn message to another position without changing its identity or content.',
+  invocation: { kind: 'direct' },
+  parameters: [
+    {
+      name: 'request',
+      description: 'Session, pending next-turn message, and its final zero-based position.',
+      wire: 'request',
+      source: 'json',
+      codec: requestCodec,
+      strictCodec: requestCodec,
+    },
+  ],
+  cancellation: { parameter: 'signal' },
+  result: resultCodec,
+})
+
+export const QUEUE_EDIT_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/edit`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'edit',
+  description: 'Replace a pending next-turn message text while preserving its images, files, identity, and source.',
+  invocation: { kind: 'direct' },
+  parameters: [
+    {
+      name: 'request',
+      description: 'Session, pending next-turn message, and its replacement text.',
+      wire: 'request',
+      source: 'json',
+      codec: editRequestCodec,
+      strictCodec: editRequestCodec,
+    },
+  ],
+  cancellation: { parameter: 'signal' },
+  result: editResultCodec,
+})
+
+export const QUEUE_STEER_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/steer`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'steer',
+  description: 'Steer the selected queued item; if DSH parks it back in next-turn after an aborted turn, bring it to the claim front so it is sent before the old head.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Session and pending next-turn message selected for steering.',
+    wire: 'request',
+    source: 'json',
+    codec: steerRequestCodec,
+    strictCodec: steerRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: steerResultCodec,
+})
+
+const macroSaveRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#MacroSaveRequest',
+  description: 'A macro to create, or an existing macro id with its replacement name and instruction text.',
+  create: createMacroSaveRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', minLength: 1 },
+      name: { type: 'string', minLength: 1, maxLength: 120 },
+      text: { type: 'string', minLength: 1, maxLength: 50000 },
+    },
+    required: ['name', 'text'],
+    additionalProperties: false,
+  },
+})
+
+const macroDeleteRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#MacroDeleteRequest',
+  description: 'Identity of the macro to delete.',
+  create: createMacroDeleteRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', minLength: 1 },
+    },
+    required: ['id'],
+    additionalProperties: false,
+  },
+})
+
+function macroResultCodec(name) {
+  return Object.freeze({
+    mode: 'strict',
+    typeSymbol: `dsh-queue-reorder#${name}`,
+    create: () => ({ parse: value => value }),
+  })
+}
+
+const macroListResultCodec = macroResultCodec('MacroListResult')
+const macroSaveResultCodec = macroResultCodec('MacroSaveResult')
+const macroDeleteResultCodec = macroResultCodec('MacroDeleteResult')
+
+export const MACRO_LIST_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/listMacros`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'listMacros',
+  description: 'List the locally saved prompt macros.',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: macroListResultCodec,
+})
+
+export const MACRO_SAVE_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/saveMacro`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'saveMacro',
+  description: 'Create a prompt macro, or update a saved macro by id.',
+  invocation: { kind: 'direct' },
+  parameters: [
+    {
+      name: 'request',
+      description: 'Macro id when updating, plus its name and instruction text.',
+      wire: 'request',
+      source: 'json',
+      codec: macroSaveRequestCodec,
+      strictCodec: macroSaveRequestCodec,
+    },
+  ],
+  cancellation: { parameter: 'signal' },
+  result: macroSaveResultCodec,
+})
+
+export const MACRO_DELETE_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/deleteMacro`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'deleteMacro',
+  description: 'Delete a saved prompt macro by id.',
+  invocation: { kind: 'direct' },
+  parameters: [
+    {
+      name: 'request',
+      description: 'Identity of the macro to delete.',
+      wire: 'request',
+      source: 'json',
+      codec: macroDeleteRequestCodec,
+      strictCodec: macroDeleteRequestCodec,
+    },
+  ],
+  cancellation: { parameter: 'signal' },
+  result: macroDeleteResultCodec,
+})
+
+export function createSearchInSessionRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: search request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'query' && key !== 'limit') {
+          throw new TypeError(`queueReorder: unexpected search request field "${key}"`)
+        }
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: search sessionId must be a non-empty string')
+      }
+      if (typeof value.query !== 'string' || value.query.trim().length === 0) {
+        throw new TypeError('queueReorder: search query must not be blank')
+      }
+      if (value.limit !== undefined && (!Number.isSafeInteger(value.limit) || value.limit < 1 || value.limit > 50)) {
+        throw new TypeError('queueReorder: search limit must be an integer from 1 to 50')
+      }
+      return { sessionId: value.sessionId, query: value.query, ...(value.limit === undefined ? {} : { limit: value.limit }) }
+    },
+  }
+}
+
+export function createSearchSessionsRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: search request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'query' && key !== 'limit' && key !== 'scope' && key !== 'sessionId') {
+          throw new TypeError(`queueReorder: unexpected search request field "${key}"`)
+        }
+      }
+      if (typeof value.query !== 'string' || value.query.trim().length === 0) {
+        throw new TypeError('queueReorder: search query must not be blank')
+      }
+      if (value.limit !== undefined && (!Number.isSafeInteger(value.limit) || value.limit < 1 || value.limit > 50)) {
+        throw new TypeError('queueReorder: search limit must be an integer from 1 to 50')
+      }
+      if (value.scope !== undefined && value.scope !== 'all' && value.scope !== 'project') {
+        throw new TypeError('queueReorder: search scope must be "all" or "project"')
+      }
+      if (value.scope === 'project') {
+        if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+          throw new TypeError('queueReorder: project search requires a non-empty sessionId')
+        }
+      } else if (value.sessionId !== undefined) {
+        throw new TypeError('queueReorder: search sessionId is only allowed with project scope')
+      }
+      return {
+        query: value.query,
+        ...(value.limit === undefined ? {} : { limit: value.limit }),
+        ...(value.scope === undefined ? {} : { scope: value.scope }),
+        ...(value.scope === 'project' ? { sessionId: value.sessionId } : {}),
+      }
+    },
+  }
+}
+
+const searchInSessionRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#SearchInSessionRequest',
+  description: 'Current session id, literal full-text query, and optional result limit.',
+  create: createSearchInSessionRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      query: { type: 'string', minLength: 1 },
+      limit: { type: 'integer', minimum: 1, maximum: 50 },
+    },
+    required: ['sessionId', 'query'],
+    additionalProperties: false,
+  },
+})
+
+const searchSessionsRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#SearchSessionsRequest',
+  description: 'Literal full-text query, optional session result limit, and optional project scope with the current session id.',
+  create: createSearchSessionsRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', minLength: 1 },
+      limit: { type: 'integer', minimum: 1, maximum: 50 },
+      scope: { type: 'string', enum: ['all', 'project'] },
+      sessionId: { type: 'string', minLength: 1 },
+    },
+    required: ['query'],
+    additionalProperties: false,
+  },
+})
+
+export const SEARCH_IN_SESSION_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/searchInSession`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'searchInSession',
+  description: 'Search persisted messages in one session through the session query index.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Session id, query text, and optional result limit.',
+    wire: 'request',
+    source: 'json',
+    codec: searchInSessionRequestCodec,
+    strictCodec: searchInSessionRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: macroResultCodec('SearchInSessionResult'),
+})
+
+export const SEARCH_SESSIONS_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/searchSessions`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'searchSessions',
+  description: 'Search persisted messages across visible sessions, or across the current session\'s project directory, through the session query index.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Query text, optional result limit, and optional project scope with the current session id.',
+    wire: 'request',
+    source: 'json',
+    codec: searchSessionsRequestCodec,
+    strictCodec: searchSessionsRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: macroResultCodec('SearchSessionsResult'),
+})
+
+export function createDefaultPermissionSetRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: default permission request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'value') throw new TypeError(`queueReorder: unexpected default permission request field "${key}"`)
+      }
+      if (typeof value.value !== 'string') throw new TypeError('queueReorder: default permission value must be a string')
+      return { value: value.value }
+    },
+  }
+}
+
+export function createWorkspaceModelGetRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: workspace model request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'workspaceId') throw new TypeError(`queueReorder: unexpected workspace model request field "${key}"`)
+      }
+      if (typeof value.workspaceId !== 'string' || value.workspaceId.length === 0) {
+        throw new TypeError('queueReorder: workspaceId must be a non-empty string')
+      }
+      return { workspaceId: value.workspaceId }
+    },
+  }
+}
+
+export function normalizeWorkspaceModelSelection(value) {
+  if (value === null) return null
+  if (!isRecord(value)) throw new TypeError('queueReorder: workspace model selection must be an object or null')
+  for (const key of Object.keys(value)) {
+    if (key !== 'provider' && key !== 'model' && key !== 'reasoningEffort') {
+      throw new TypeError(`queueReorder: workspace model selection has unexpected field "${key}"`)
+    }
+  }
+  if (typeof value.provider !== 'string' || value.provider.length === 0) {
+    throw new TypeError('queueReorder: workspace model selection provider must be a non-empty string')
+  }
+  if (typeof value.model !== 'string' || value.model.length === 0) {
+    throw new TypeError('queueReorder: workspace model selection model must be a non-empty string')
+  }
+  if (value.reasoningEffort !== undefined && (typeof value.reasoningEffort !== 'string' || value.reasoningEffort.length === 0)) {
+    throw new TypeError('queueReorder: workspace model selection reasoningEffort must be a non-empty string when present')
+  }
+  return {
+    provider: value.provider,
+    model: value.model,
+    ...(value.reasoningEffort === undefined ? {} : { reasoningEffort: value.reasoningEffort }),
+  }
+}
+
+export function createWorkspaceModelSetRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: workspace model request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'workspaceId' && key !== 'selection') {
+          throw new TypeError(`queueReorder: unexpected workspace model request field "${key}"`)
+        }
+      }
+      if (typeof value.workspaceId !== 'string' || value.workspaceId.length === 0) {
+        throw new TypeError('queueReorder: workspaceId must be a non-empty string')
+      }
+      if (!Object.prototype.hasOwnProperty.call(value, 'selection')) {
+        throw new TypeError('queueReorder: selection must be provided')
+      }
+      return { workspaceId: value.workspaceId, selection: normalizeWorkspaceModelSelection(value.selection) }
+    },
+  }
+}
+
+const defaultPermissionSetRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#DefaultPermissionSetRequest',
+  description: 'The preset key to apply to new sessions, or an empty string to follow the DSH default.',
+  create: createDefaultPermissionSetRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: { value: { type: 'string' } },
+    required: ['value'],
+    additionalProperties: false,
+  },
+})
+
+export const DEFAULT_PERMISSION_GET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getDefaultPermission`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getDefaultPermission',
+  description: 'Read the plugin default permission for new sessions and the currently selectable permission presets.',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: macroResultCodec('DefaultPermissionState'),
+})
+
+export const DEFAULT_PERMISSION_SET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/setDefaultPermission`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'setDefaultPermission',
+  description: 'Persist the default permission that the plugin applies when a new session starts.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Preset key to apply to new sessions, or an empty string to follow the DSH default.',
+    wire: 'request',
+    source: 'json',
+    codec: defaultPermissionSetRequestCodec,
+    strictCodec: defaultPermissionSetRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: macroResultCodec('DefaultPermissionState'),
+})
+
+const workspaceModelGetRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#WorkspaceModelGetRequest',
+  description: 'Identity of the workspace whose default model and model catalog are requested.',
+  create: createWorkspaceModelGetRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: { workspaceId: { type: 'string', minLength: 1 } },
+    required: ['workspaceId'],
+    additionalProperties: false,
+  },
+})
+
+const workspaceModelSetRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#WorkspaceModelSetRequest',
+  description: 'Workspace identity and its default model selection, or null to follow the DSH global default.',
+  create: createWorkspaceModelSetRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      workspaceId: { type: 'string', minLength: 1 },
+      selection: {
+        oneOf: [
+          { type: 'null' },
+          {
+            type: 'object',
+            properties: {
+              provider: { type: 'string', minLength: 1 },
+              model: { type: 'string', minLength: 1 },
+              reasoningEffort: { type: 'string', minLength: 1 },
+            },
+            required: ['provider', 'model'],
+            additionalProperties: false,
+          },
+        ],
+      },
+    },
+    required: ['workspaceId', 'selection'],
+    additionalProperties: false,
+  },
+})
+
+export const WORKSPACE_MODEL_GET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getWorkspaceDefaultModel`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getWorkspaceDefaultModel',
+  description: 'Read one workspace\'s default model selection and the currently available model catalog.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Workspace identity whose default model and catalog are requested.',
+    wire: 'request',
+    source: 'json',
+    codec: workspaceModelGetRequestCodec,
+    strictCodec: workspaceModelGetRequestCodec,
+  }],
+  result: macroResultCodec('WorkspaceModelState'),
+})
+
+export const WORKSPACE_MODEL_SET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/setWorkspaceDefaultModel`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'setWorkspaceDefaultModel',
+  description: 'Persist a workspace\'s default model selection, or clear it to follow the DSH global default.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Workspace identity and its model selection, or null to follow the DSH global default.',
+    wire: 'request',
+    source: 'json',
+    codec: workspaceModelSetRequestCodec,
+    strictCodec: workspaceModelSetRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: macroResultCodec('WorkspaceModelState'),
+})
+
+export const TYPERT = {
+  package: QUEUE_REORDER_PACKAGE,
+  face: 'host',
+  schemas: [],
+  get invocations() {
+    return [
+      QUEUE_REORDER_DESCRIPTOR,
+      QUEUE_EDIT_DESCRIPTOR,
+      MACRO_LIST_DESCRIPTOR,
+      MACRO_SAVE_DESCRIPTOR,
+      MACRO_DELETE_DESCRIPTOR,
+      SEARCH_IN_SESSION_DESCRIPTOR,
+      SEARCH_SESSIONS_DESCRIPTOR,
+      QUEUE_STEER_DESCRIPTOR,
+      DEFAULT_PERMISSION_GET_DESCRIPTOR,
+      DEFAULT_PERMISSION_SET_DESCRIPTOR,
+      WORKSPACE_MODEL_GET_DESCRIPTOR,
+      WORKSPACE_MODEL_SET_DESCRIPTOR,
+    ]
+  },
+  model: { services: [], events: [], objects: [] },
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH better tools: queue, search, macros, and objective guard",
+    "description": "Reorder queued messages by dragging or arrow keys, and edit the text of queued messages with images or files while keeping their attachments. Ctrl/⌘+F searches loaded messages in the current session; Ctrl/⌘+Shift+F searches all sessions on Desktop (with automatic conflict fallbacks); switch scope in the dialog to search the current project (same working directory). Save reusable prompt macros and send them in one click. An active-objective guard distinguishes follow-up additions from redirects so the previous goal is not dropped. Choose a default permission for new sessions (including experimental Auto review) and apply it automatically when a session starts. A defensive security wording prompt reduces refusals of benign packet-capture or attack discussions. Includes a fix for steering a queued item after Stop bringing the queue head along."
+  }
+}

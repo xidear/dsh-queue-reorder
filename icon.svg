@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Queue drag reorder">
+  <rect x="1" y="1" width="34" height="34" rx="9" fill="#EAF3FF" stroke="#247BBF" stroke-width="1.5"/>
+  <g fill="#247BBF">
+    <rect x="8" y="10" width="13" height="3" rx="1.5"/>
+    <rect x="8" y="16.5" width="13" height="3" rx="1.5"/>
+    <rect x="8" y="23" width="13" height="3" rx="1.5"/>
+  </g>
+  <g fill="#F59E0B">
+    <circle cx="25.5" cy="11.5" r="1.4"/>
+    <circle cx="28.5" cy="11.5" r="1.4"/>
+    <circle cx="25.5" cy="17.5" r="1.4"/>
+    <circle cx="28.5" cy="17.5" r="1.4"/>
+    <circle cx="25.5" cy="23.5" r="1.4"/>
+    <circle cx="28.5" cy="23.5" r="1.4"/>
+  </g>
+</svg>

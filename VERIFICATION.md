@@ -1,0 +1,128 @@
+# 验证记录
+
+环境：Windows，DSH `0.3.0-rc.4`（安装包 `app.asar` 源码与独立 CLI）。单元测试 `node --test test/plugin.test.mjs`：**24 / 24 通过**（2026-12-19；包含正常关闭队列修复、默认权限）。
+
+## 实际运行实例
+
+- 隔离 profile：`queuetest`（桌面 profile 之外）。为不干扰正在使用的 Desktop 实例，测试宿主的 `DSH_HOME` 指向 `D:/works/make-my-dsh-better/.testhome/.dsh`：复制 sessions / storages，profiles / attachments / docs / skills 用只读联接；sessions 是独立副本。
+- 启动：`scripts/restart-queuetest.ps1 -Port 60357 -Profile queuetest -DshHome D:/works/make-my-dsh-better/.testhome/.dsh`。
+- 浏览器：Playwright MCP，真实页面 `http://127.0.0.1:60357/`，1280×720。截图为 `artifacts/queue-reorder.png`、`artifacts/search-all.png`。
+- 隔离主机没有重启 Desktop 窗口；Desktop profile 已写入依赖与 bundle 选择，`plugin_manager set_bundle` 返回 `restart-required`（package-moved）。最终需要重启 DSH Desktop 使其加载新版本。
+
+## 已验证项目
+
+### 队列拖动排序
+
+在真实页面（会话 `session-9296abe6-e1b5-4193-92e6-a1c3d6f79297`）展开 2 条排队消息，拖动第二行手柄到第一行上方：
+- 拖动中顺序由 `[队列C, 队列D]` 变为 `[队列D, 队列C]`；
+- 松手并 1.2 秒后保持 `[队列D, 队列C]`，界面状态区显示“已移动到第 1 条，共 2 条”；
+- 页面刷新后队列顺序由持久事件保持（此前在刷新/重启验证中，同一 message id 的队列行仍在）。
+
+### 带图片队列消息编辑
+
+在运行中的会话里上传 PNG（`queue-sample.png`，110343 字节）并排队“带图队列消息…”。页面显示 1 个缩略图与 1 行文字：
+- 点击编辑：行内出现 textarea，提示“输入说明文字，图片与文件会保留”，图片缩略图仍为 1；
+- 修改文字按 Enter 保存后，预览更新为“带图队列消息（已编辑）：请记住蓝鲸和虎鲸。”，图片数仍为 1，编辑器关闭；
+- 控制台 0 error；单测覆盖 image/file 块相同引用保留、空文字只留附件、纯文字仍不可空。
+
+### 当前会话 / 全部会话搜索
+
+- 在真实页面按 Ctrl+F：出现“搜索会话”弹窗，默认选中“当前会话”，输入“蓝鲸”得到 1 条结果，点击后弹窗关闭且目标节点出现短暂 `data-queue-reorder-search-highlight`（count=1）。
+- 切到“全部会话”并输入“蓝鲸”：返回 1 个会话结果，标题“dsh插件实现队列拖拽排序”；点击后确实切换至该会话（`session-8ee38048-…`），修复后的跳转逻辑在该会话加载后找到 `anchorSeq` 对应节点并高亮（count=1）。
+- 运行时快捷键冲突检测：测试 Web 环境中 Ctrl+Shift+F 为 DSH 的 `session.fork` 占用，`shortcutFlags.allShiftFree=false`；Ctrl+Alt+F 打开当前会话搜索；Ctrl+Alt+Shift+F 打开“全部会话”搜索（aria-pressed=true 已验证）。
+- 搜索时输入框不再 disabled；加载中保持可继续输入。
+- 输入框左侧已加入常驻“搜索”按钮（与“宏”按钮并列），点击直接打开搜索。
+- 全局全文搜索需要开启 `session-query-sqlite`：bundle patch 设为 `openAt: first-search`、path 为 `$DSH_HOME/better-tools/session-search.sqlite`。此前 `openAt: never` 时 Host 返回 `SESSION_QUERY_SEARCH_DISABLED`。
+- 首次全库索引暴露 3 个旧会话日志损坏（重复 `step/start`）；已用 `scripts/repair-session-steps.mjs` 修复（原日志备份在 `backups/session-logs/`），此后全库搜索成功。原错误示例：`step/start does not match the open turn and next step`；3 个坏日志均含 dsh-purge 注入的“不行，这是严令禁止的”assistant 消息。
+
+### 流程宏
+
+- 页面左下“宏”按钮打开“流程宏”弹窗；填写名称“测试流程”、内容“宏测试指令：只回复 MACRO_OK。”保存后列表出现该宏；
+- 点击“发送”后弹窗关闭，消息进入会话并执行（对话中可见“宏测试指令：只回复 MACRO_OK。”）；
+- 文件 `C:/Users/admin/.dsh/better-tools/macros.json` 确实包含该宏（version 1 / macro id / name / text）；
+- 单测覆盖创建、更新、重载、删除、并发写入串行化和畸形请求拒绝。
+
+### Stop 后插话把队首一起发送的 bug
+
+复现（修复前）：运行 `Start-Sleep` 的会话中排队 X/Y/Z，点 Stop 并在 aborted turn 尚未收敛时点 Z 的“插话发送”；日志 seq141 移除 Z 后 seq142 又重新 insert 回 `next-turn` 尾部（因为 aborted 阶段 `agent.steer()` 被改投 next-turn），turn14 从队首 X 开始，Z 仍留在队列。
+
+修复后：同一隔离实例中：
+- 点击 Z 的“插话发送”后，UI 队列立刻从 `[M, N, O]` 变为 `[O, M, N]`；
+- 日志 seq187 `agent/inbox/spliced`（next-turn start 0 removedCount 3 inserted 从 O 开始）把 O 提到队首；
+- 随后 `turn/start turn 17 → step/start 17/1 → user/message 队列O：请记住桂花。`；
+- 之后 M、N 继续按剩余顺序执行。
+- 单测覆盖 aborted 回落→提升队首、非 aborted→保持 next-step、idle/missing/畸形请求拒绝。
+
+### 目标守卫（运行中新命令）
+
+- 在测试宿主中，运行 `Start-Sleep` 时依次插入队列消息 M/N/O；`$DSH_HOME/better-tools/objectives.json` 记录：
+  - objective = “请调用 PowerShell 工具运行 Start-Sleep -Seconds 120，然后只回复：休眠完成。”
+  - constraints = `[队列M…, 队列N…, 队列O…]`
+  - decision = `supplement`，status = `active`。
+- 运行日志中模型自己引用了 active objective 与 additions；
+- 单测覆盖：空闲新消息作为新目标；运行中“另外…”→补充保留旧目标；“改成…”→redirect 替换目标并清空约束；同一 message id 只处理一次；非 user source 忽略；目标/约束从 JSON 重载。
+- 规则在 `classifyFollowUp`：明确改向词才 redirect，其余默认 supplement（不确定时保留旧目标）；这是启发式规则，不是 LLM 语义裁判。
+
+### 防御级“破甲”
+
+- 会话日志 seq131 的 system/message 中确实出现 `## Defense-minded security phrasing` 文本（通过 `systemPrompt.section`，name `queue-reorder:defense-phrasing`，order 950）。
+- 单测断言提示包含“抓包”、不授予新权限；未修改 sandbox / approval / Auto review / permission preset。
+- 对照资料：`references/dsh-purge/`（镜像 v1.1.71，commit 5e757260…）；其 `net-scope` 会对“攻击”等词做硬闸并注入“不行，这是严令禁止的”，旧日志中 3 次坏 step 日志即含这句话；本次不安装其运行时以免它关闭 Auto review。
+
+### 关闭 DSH 后再打开队列
+
+**旧版错误结论已修正**：此前只做了强制杀进程，误以为正常关闭不丢。用户重启桌面端后报告仍丢；在全新隔离目录 `.testhome3`（DSH_HOME 副本，端口 60421）用真实 Ctrl+C 触发 SIGINT shutdown 后复现。
+
+- 复现步骤：新建会话；运行 `Start-Sleep` 时排队“重启持久性测试甲：请记住白桦。”与“重启持久性测试乙：请记住银杏。”；关闭无头浏览器；用 `scripts/stop-node-gracefully.ps1` 向测试宿主真实发送 Ctrl+C；重启宿主并用新浏览器打开同一会话。
+- 未修复日志：`session-0f1c4368-…`，seq19 `agent/inbox/spliced {"target":"next-turn","start":0,"removedCount":2,"inserted":[],"outcome":"canceled"}`，时间 `14:47:29.813+08:00`（shutdown 时）；随后 seq20 tool/result、seq21 step/end、seq22 `turn/end aborted disposed`。正常关闭后 `find-pending-queues.mjs` 已找不到这两项。
+- 调用栈追踪：临时 trace 输出 `queueReorder-trace: agent.cancel [{"kind":"disposed"},{"keepInbox":false}]`，调用点 `dsh-agent-loop/lib/index.js:1336` 的 `machine.cancel({kind:'disposed'},{keepInbox: !ready})`，处于 teardown。
+- 根因：该会话在 `ready` 仍为 false（`agent/created` 异步监听链尚未完成）时已接受输入并运行；关闭时 teardown 因此传 `keepInbox:false`，inbox.clear 写出 canceled splice。强制杀进程绕过了这个 dispose 路径，所以此前没复现。
+- 修复：`index.js` 新增 `installInboxPreservation(agent)`，在 `agent/created`（prepend）以及 apply 的 existing agents 上包装每个 agent 的 `cancel`：仅 `cause.kind === 'disposed'` 且 `keepInbox !== true` 时强制 `{...options, keepInbox:true}`；用户 Stop（cause.kind `'user'`）不变。
+- 修复后日志（`session-a2be8f49-fe76-4e92-898d-c7c7637dd910`）：正常关闭后 `find-pending-queues.mjs` 仍报 2 条 pending（message id `944fc50f-9c52-4af4-9141-a1e7d8bd44e8`、`95422337-99bc-4540-a573-8edae5b120d1`），最后事件是 turn/end disposed，没有 canceled splice；trace 记录 `preserved disposed inbox … {"keepInbox":true}`。
+- 重启后打开同一会话：UI `rows` 为两项：`重启持久性测试甲：请记住白桦。`、`重启持久性测试乙：请记住银杏。`；`dock` 为“2 条排队消息…”。再次正常关闭、重启仍为 2 条。之后发送一次“继续”唤醒，队列按甲→乙继续执行并清空（UI rows=[]，日志显示甲完成、乙进入运行）。
+- 单测：`inbox preservation keeps disposed queue while leaving user Stop clearing untouched` 覆盖 disposed keepInbox false/undefined 被改 true、user cancel 保持原 options、重复安装幂等。
+
+### 新会话默认权限（含“自动审查”）
+
+- 单测 24 / 24 通过（`node --test test/plugin.test.mjs`）。覆盖默认权限持久化/并发写入/校验、可用性、空白会话应用、子会话/已开始会话跳过、保存时同步空白会话、切回“跟随 DSH 设置”恢复原生默认，以及 Typert 编解码和 Client 挂载。
+- 隔离 Web 实例（`.testhome-perm/.dsh`，profile `permissiontest`，端口 60358，启用 base、web-app、experimental-auto-review、dsh-queue-reorder）实测：
+  - “插件 → DSH 增强”详情页和“设置 → 通用”均渲染“新会话默认权限”下拉框，选项为“跟随 DSH 设置 / 仅可查看 / 工作区内修改 / 完全权限 / 自动审查 (EXP)”；Auto 只有在 Auto review 集成启用时出现。
+  - 选择“自动审查”会显示风险确认；点击“设为默认”后 UI 值变为 `auto`，`default-permission.json` 写入 `{"version":1,"defaultPermission":"auto"}`，刷新页面后仍为 `auto`。
+  - 在该状态下新建的空白会话（`session-ba4899e0-…`）投影为 `permissions.preset=auto`、`sandbox=danger-full-access`、`approval=ask`，输入框权限控件显示“自动审查”。
+  - 在仍为空白的会话上先选“仅可查看”再点“新会话”，复用的同一会话立即切到“仅可查看”；再选回“自动审查”后同一会话显示“自动审查”；切回“跟随 DSH 设置”后该空白会话恢复到原生默认“完全权限”。因此覆盖了“修改默认后复用当前空白会话”的路径。
+  - 当前桌面进程的 Client 侧已通过 `cordis_inspect` 看到两个新注册（设置通用项 `queue-reorder-default-permission` 与 `plugins.bundle.config` 的 `dsh-queue-reorder`）；隔离实例为 Playwright 前端实测，未在 Desktop 窗口内重复操作（避免干扰正在运行的会话）。
+
+### 项目级会话搜索（当前会话 / 当前项目 / 全部会话）
+
+- Host `searchSessions({ scope: 'project', sessionId })` 通过 `sessionQuery.filterSessions([{ kind: 'id', values: [sessionId] }])` 读取当前会话 header 的 `cwd`，再以 `sessionFilters: [{ kind: 'cwd', values: [cwd] }]` 调用 `searchSessions`；不传 `scope` 仍为全部会话。会话不存在或没有 `cwd` 时显式报错。Typert/Client 请求 schema 同步支持 `scope: 'all' | 'project'`（`project` 必须带非空 `sessionId`，`all` 不允许带 `sessionId`）。
+- Client 搜索弹窗的“搜索范围”现在渲染“当前会话 / 当前项目 / 全部会话”三个按钮，并分别显示对应占位符、空态与提示；当前会话没有 `cwd` 时“当前项目”按钮禁用并提示原因。项目结果复用全部会话的结果卡片与“打开会话”跳转，并在打开后自动定位到命中位置。
+- 自动定位：点击跨会话的项目结果后，Client 在目标会话里用 `Session.loadThrough(seq)` 补齐历史（会话刚打开、chat 尚为空时先等首个窗口落地，加载早期的 `loadThrough` 立即返回会重试），再按 turn/step 或最近 anchor 映射到节点，触发隐藏分组的 `beforematch` 展开，最后 `scrollIntoView` 并加 `data-queue-reorder-search-highlight` 1800ms。`scripts/verify-scope-jump.mjs` 和 `verify-scope-ui-followup.mjs` 覆盖此路径。
+- 隔离 Web 实测（`.testhome-scope/.dsh`，profile `queuetest`，端口 60357；复制 `make-my-dsh-better` 项目的 11 个会话与 `open-code-review` 项目的 2 个会话，环境脚本 `scripts/setup-scope-testhome.ps1`、`scripts/start-scope-test-host.ps1`、`scripts/verify-scope-ui.mjs`）：
+  - 打开弹窗后实际出现 3 个范围按钮：`当前会话[pressed]`、`当前项目`、`全部会话`，默认仍为当前会话。
+  - 在“当前项目”输入“兼容性”返回 8 条结果，标题全部属于 `make-my-dsh-better` 的会话（增加项目级三档范围设置 / 本地回显 / 新增会话默认权限控制 / dsh插件实现队列拖拽排序 / 未发送不应自动预读取，以及三个回退显示 `D:\works\make-my-dsh-better` 的无标题会话）；切到“全部会话”同词返回 9 条，多出 `open-code-review` 的“Fork 并修复 open code review 兼容性”。说明项目范围正确按当前会话 cwd 过滤且包含项目内所有会话。截图见 `artifacts/search-project.png` 与 `artifacts/search-project-all.png`。
+  - 切到“当前项目”后输入框 placeholder 为“搜索当前项目的内容…”，提示为“搜索当前项目（同一工作目录）下所有会话的消息”；切到“全部会话”恢复原提示，原当前会话搜索与快捷键未改动。
+  - 点击结果自动定位实测：跨会话点击“新增会话默认权限控制”（命中 `#132`）会关闭弹窗、切换到该会话并出现高亮（`highlight=true`）；在当前会话内点击“dsh插件实现队列拖拽排序”的 `#2850` 结果同样出现高亮（`verify-scope-jump.mjs` 实测约 0.7–1.1 秒；`#2850` 是 tool/result，命中节点 `9:tool-callchatcmpl-tool-9c5a492613d655d0`，turn 3；滚动稳定后节点 rect 顶部约 324px 在视口内）。此前只按 `anchorSeq` 精确匹配时 `#2850` 不命中；现在按 turn/step 与最近 anchor 映射并展开隐藏分组，已修复。截图见 `artifacts/search-project-jump.png` 与 `artifacts/search-project-jump-same-session.png`。
+  - 单元测试 **24 / 24 通过**（含 `scope: 'project'` 请求校验、`sessionFilters` 断言与 `loadThrough` 注入断言；本次沙箱用 `node test/plugin.test.mjs` 直接运行）。隔离宿主日志无搜索失败记录。
+
+### 本地文件链接路径（按操作系统）
+
+- 原因：模型之前生成文件链接时照搬了 POSIX 示例，把 Windows 盘符路径也写成 `/D:/...`。
+- 修复：`FILE_LINK_PATH_PROMPT` 经 `systemPrompt.section`（name `queue-reorder:file-link-paths`，order 955）注入：Windows 盘符路径 `D:/dir/file.png`（不加前导 `/`），POSIX `/home/user/file.png`，UNC `//server/file.png`。仅影响之后生成的 Markdown 链接与图片目标，不改写历史消息。
+- 单测 `apply provides the bound Host service` 断言 Windows 盘符反例、POSIX 正例与 section 配置；`node --test test/plugin.test.mjs` 24 / 24 通过。
+
+### 排队消息未插话发送就被目标守卫预读取
+
+- 现象（用户截图）：运行中把两条消息放进“2 条排队消息”，还没点“插话发送”，模型已说“补充需求已纳入…”。
+- 证据：`D:\works\ymy` 会话 `session-8b64a31f-d474-4491-8527-c38350824117` 日志 seq270 `agent/inbox/spliced {target:"next-turn"}` 插入“你看master 是什么证书...”；turn 2 仍在 step 2，seq284（step 3 的 runtime-context）已经出现 `Additions made while working ... - 你看master...`，而 turn 2 直到 seq683 才结束。说明是目标守卫在 inserted 时立即更新并通过 `systemPrompt.context` 注入，不是消息被领取。
+- 修复：`createObjectiveGuard` 在 `agent/inbox/inserted` 只记录该消息插入时的 agent 状态（`pending`），在 `agent/inbox/claimed` 才真正更新目标/约束并 persist。分类仍使用插入时的 running 判定（空闲→start；运行中→supplement/redirect），所以排队消息只有被插话发送或回合结束被领取后才出现在之后的 runtime context。`seedAgent` 登记已在 inbox 中的 user 消息，等 claim 时同样处理。
+- 单测 `apply keeps queued inbox text out of the objective context until it is claimed`、`objective guard waits for claim, preserves supplements, accepts explicit redirects, and persists`、`objective guard seeds pending inbox entries but still waits for their claim` 覆盖：insert 后 contextFor 不含新消息，claim 后才含；同一 id 只算一次；seed 的 pending 不提前生效。
+
+## 尚有限制 / 未在 Desktop 进程中实测
+
+- 当前运行的 Desktop 是已重启的新进程（用户重启），但尚未在 Desktop 窗口内目视验收本次 `1.1.1` 的 queue 修复；本修复在隔离 Web 实例实测通过。Desktop 原生快捷键分发也尚未在我这侧目视。
+- 当前会话搜索范围为已加载 Chat 窗口；当前项目与全部会话搜索依赖 SQLite FTS 索引收录的可搜索事件（本次实测包含 user/assistant 消息与 tool/result）；未入索引的事件不在范围。项目范围按当前会话 header `cwd` 精确匹配，等价于 DSH 自带跨会话搜索的“同一工作区”语义。
+- 目标守卫是确定性规则；Auto reviewer 不读取主系统提示词，“破甲”主要影响主模型，不放宽 Auto review 的授权判断。
+- UX 评审剩余非阻塞建议未实施：队列“插话发送”图标语义仍用 SendIcon；删除操作没有 Undo / 确认；弹窗没有完整 Tab 焦点圈定（已实现搜索触发器与关闭后焦点恢复）。
+- 首次构建全库内存索引耗时较长（477 个会话，约 3GB 内存）；已将索引改为持久化 `better-tools/session-search.sqlite`，测试中再次搜索命中。
+- 为测试创建的 `.testhome3` 和 60421 测试宿主在实测后清理；不触碰当前桌面进程；`.testhome2` 为另一测试会话所有，本验证未写入它。
+- 项目级范围为隔离 Web 实例实测（`.testhome-scope`，端口 60357；测试宿主已停止并清理临时目录），未重启当前 Desktop 进程；Desktop 需重启或触发插件重载后才会加载新的 Host/Client 代码。

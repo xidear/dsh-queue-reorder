@@ -1,0 +1,1449 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import {
+  apply, classifyFollowUp, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, FILE_LINK_PATH_PROMPT, inject, installInboxPreservation,
+} from '../index.js'
+import { TYPERT, QUEUE_REORDER_DESCRIPTOR } from '../typert.host.js'
+
+const { reorderSplice } = createQueueReorderTestHelpers
+
+function message(id) {
+  return { id, role: 'user', content: [{ type: 'text', text: `text-${id}` }], source: { kind: 'user' } }
+}
+
+function makeHarness(ids, resolutionError = undefined) {
+  const queue = ids.map(message)
+  const events = []
+  let resolutionCalls = 0
+  const agent = {
+    inbox: {
+      get nextTurn() { return queue },
+      replace(id, replacement) {
+        const index = queue.findIndex(item => item.id === id)
+        if (index < 0) return false
+        agent.session.append('agent/inbox/spliced', {
+          target: 'next-turn',
+          start: index,
+          removedCount: 1,
+          inserted: [replacement],
+          outcome: 'canceled',
+        })
+        return true
+      },
+    },
+    session: {
+      append(type, data) {
+        events.push({ type, data })
+        const next = queue.slice()
+        next.splice(data.start, data.removedCount ?? 0, ...data.inserted)
+        queue.splice(0, queue.length, ...next)
+        return { type, data }
+      },
+    },
+  }
+  const ctx = {
+    sessionController: {
+      async resolveAgent() {
+        resolutionCalls += 1
+        return resolutionError === undefined ? { agent } : { error: resolutionError }
+      },
+    },
+  }
+  return { agent, ctx, queue, events, get resolutionCalls() { return resolutionCalls } }
+}
+
+test('reorder splice rotates every range while preserving message identities', () => {
+  for (let length = 1; length <= 6; length += 1) {
+    const original = Array.from({ length }, (_, index) => message(`m${index}`))
+    for (let from = 0; from < length; from += 1) {
+      for (let to = 0; to < length; to += 1) {
+        const event = reorderSplice(original, from, to)
+        const actual = original.slice()
+        actual.splice(event.start, event.removedCount, ...event.inserted)
+        const expected = original.slice()
+        const [moved] = expected.splice(from, 1)
+        expected.splice(to, 0, moved)
+        assert.deepEqual(actual.map(item => item.id), expected.map(item => item.id), `${length}: ${from} -> ${to}`)
+        assert.equal(new Set(actual).size, length)
+        for (const item of actual) assert.ok(original.includes(item))
+        assert.equal(event.target, 'next-turn')
+        assert.equal(event.outcome, 'canceled')
+      }
+    }
+  }
+})
+
+test('move commits one durable splice and returns the final index', async () => {
+  const harness = makeHarness(['a', 'b', 'c', 'd'])
+  const service = createQueueReorderService(harness.ctx)
+  const result = await service.move({ sessionId: 's', itemId: 'a', toIndex: 2 })
+  assert.deepEqual(result, { accepted: true, index: 2 })
+  assert.deepEqual(harness.queue.map(item => item.id), ['b', 'c', 'a', 'd'])
+  assert.equal(harness.events.length, 1)
+  assert.equal(harness.events[0].type, 'agent/inbox/spliced')
+  assert.deepEqual(harness.events[0].data.inserted.map(item => item.id), ['b', 'c', 'a'])
+  assert.equal(harness.resolutionCalls, 1)
+
+  const backwards = await service.move({ sessionId: 's', itemId: 'd', toIndex: 0 })
+  assert.deepEqual(backwards, { accepted: true, index: 0 })
+  assert.deepEqual(harness.queue.map(item => item.id), ['d', 'b', 'c', 'a'])
+  assert.equal(harness.events.length, 2)
+})
+
+test('moving to the current index is a no-op', async () => {
+  const harness = makeHarness(['a', 'b'])
+  const service = createQueueReorderService(harness.ctx)
+  assert.deepEqual(await service.move({ sessionId: 's', itemId: 'a', toIndex: 0 }), { accepted: true, index: 0 })
+  assert.equal(harness.events.length, 0)
+  assert.deepEqual(harness.queue.map(item => item.id), ['a', 'b'])
+})
+
+test('missing and out-of-range targets reject without appending', async () => {
+  const harness = makeHarness(['a', 'b'])
+  const service = createQueueReorderService(harness.ctx)
+  await assert.rejects(service.move({ sessionId: 's', itemId: 'missing', toIndex: 0 }), /no longer pending/)
+  await assert.rejects(service.move({ sessionId: 's', itemId: 'a', toIndex: 2 }), /outside the pending queue/)
+  assert.equal(harness.events.length, 0)
+  assert.deepEqual(harness.queue.map(item => item.id), ['a', 'b'])
+})
+
+test('an aborted call does not resolve an agent or append', async () => {
+  const harness = makeHarness(['a'])
+  const service = createQueueReorderService(harness.ctx)
+  const controller = new AbortController()
+  controller.abort(new Error('stop reorder'))
+  await assert.rejects(service.move({ sessionId: 's', itemId: 'a', toIndex: 0 }, controller.signal), /stop reorder/)
+  assert.equal(harness.resolutionCalls, 0)
+  assert.equal(harness.events.length, 0)
+})
+
+test('session resolution failures propagate unchanged', async () => {
+  const failure = new Error('session/not-found')
+  const service = createQueueReorderService(makeHarness(['a'], failure).ctx)
+  await assert.rejects(service.move({ sessionId: 's', itemId: 'a', toIndex: 0 }), error => error === failure)
+})
+
+test('request validation rejects malformed values', async () => {
+  const harness = makeHarness(['a'])
+  const service = createQueueReorderService(harness.ctx)
+  for (const request of [
+    null,
+    {},
+    { sessionId: '', itemId: 'a', toIndex: 0 },
+    { sessionId: 's', itemId: '', toIndex: 0 },
+    { sessionId: 's', itemId: 'a', toIndex: -1 },
+    { sessionId: 's', itemId: 'a', toIndex: 1.5 },
+    { sessionId: 's', itemId: 'a', toIndex: '0' },
+  ]) {
+    await assert.rejects(service.move(request), TypeError)
+  }
+  assert.equal(harness.events.length, 0)
+})
+
+test('edit replaces message text while preserving image and file blocks', async () => {
+  const harness = makeHarness([])
+  const image = { type: 'image', attachment: { attachmentId: 'image-1', mediaType: 'image/png', bytes: 12, width: 2, height: 2 } }
+  const file = { type: 'file', attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 9 } }
+  const source = { kind: 'user' }
+  harness.queue.push(
+    { id: 'with-image', role: 'user', content: [image, { type: 'text', text: 'old caption' }, file], source },
+    { id: 'image-only', role: 'user', content: [image], source },
+  )
+  const service = createQueueReorderService(harness.ctx)
+
+  assert.deepEqual(await service.edit({ sessionId: 's', itemId: 'with-image', text: 'new caption' }), { accepted: true })
+  assert.equal(harness.queue[0].id, 'with-image')
+  assert.equal(harness.queue[0].source, source)
+  assert.deepEqual(harness.queue[0].content, [image, { type: 'text', text: 'new caption' }, file])
+  assert.equal(harness.queue[0].content[0], image)
+  assert.equal(harness.queue[0].content[2], file)
+  assert.equal(harness.events.length, 1)
+  assert.equal(harness.events[0].data.inserted[0], harness.queue[0])
+
+  assert.deepEqual(await service.edit({ sessionId: 's', itemId: 'with-image', text: '' }), { accepted: true })
+  assert.deepEqual(harness.queue[0].content, [image, file])
+
+  assert.deepEqual(await service.edit({ sessionId: 's', itemId: 'image-only', text: 'added caption' }), { accepted: true })
+  assert.deepEqual(harness.queue[1].content, [image, { type: 'text', text: 'added caption' }])
+
+  assert.deepEqual(await service.edit({ sessionId: 's', itemId: 'image-only', text: '' }), { accepted: true })
+  assert.deepEqual(harness.queue[1].content, [image])
+})
+
+test('edit of a text-only message still requires non-blank text', async () => {
+  const harness = makeHarness(['a'])
+  const service = createQueueReorderService(harness.ctx)
+  await assert.rejects(service.edit({ sessionId: 's', itemId: 'a', text: '   ' }), /must not be blank/)
+  assert.equal(harness.events.length, 0)
+  assert.equal(harness.queue[0].content[0].text, 'text-a')
+  assert.deepEqual(await service.edit({ sessionId: 's', itemId: 'a', text: 'changed' }), { accepted: true })
+  assert.deepEqual(harness.queue[0].content, [{ type: 'text', text: 'changed' }])
+})
+
+test('edit rejects missing items, malformed input, and aborted calls', async () => {
+  const harness = makeHarness(['a'])
+  const service = createQueueReorderService(harness.ctx)
+  await assert.rejects(service.edit({ sessionId: 's', itemId: 'missing', text: 'x' }), /no longer pending/)
+  await assert.rejects(service.edit({ sessionId: 's', itemId: 'a', text: 4 }), TypeError)
+  await assert.rejects(service.edit({ sessionId: 's', itemId: 'a', text: 'x', extra: true }), TypeError)
+  await assert.rejects(service.edit(null), TypeError)
+  const controller = new AbortController()
+  controller.abort(new Error('stop edit'))
+  await assert.rejects(service.edit({ sessionId: 's', itemId: 'a', text: 'x' }, controller.signal), /stop edit/)
+  assert.equal(harness.events.length, 0)
+})
+
+test('steer promotes a parked item to the next claim front after an aborted turn', async () => {
+  const queue = ['x', 'y', 'z'].map(message)
+  const step = []
+  const events = []
+  const agent = {
+    status: 'running',
+    inbox: {
+      get nextTurn() { return queue },
+      get nextStep() { return step },
+      remove(id) {
+        let index = queue.findIndex(item => item.id === id)
+        if (index >= 0) { queue.splice(index, 1); return true }
+        index = step.findIndex(item => item.id === id)
+        if (index < 0) return false
+        step.splice(index, 1)
+        return true
+      },
+    },
+    steer(messageToSteer) { queue.push(messageToSteer) },
+    session: {
+      append(type, data) {
+        events.push({ type, data })
+        const next = queue.slice()
+        next.splice(data.start, data.removedCount ?? 0, ...data.inserted)
+        queue.splice(0, queue.length, ...next)
+      },
+    },
+  }
+  const service = createQueueReorderService({ sessionController: { async resolveAgent() { return { agent } } } })
+  assert.deepEqual(await service.steer({ sessionId: 's', itemId: 'z' }), { accepted: true })
+  assert.deepEqual(queue.map(item => item.id), ['z', 'x', 'y'])
+  assert.equal(step.length, 0)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].type, 'agent/inbox/spliced')
+  assert.equal(events[0].data.target, 'next-turn')
+  assert.deepEqual(events[0].data.inserted.map(item => item.id), ['z', 'x', 'y'])
+})
+
+test('steer uses next-step when the turn is not aborted and rejects unavailable states', async () => {
+  const queue = ['x', 'y', 'z'].map(message)
+  const step = []
+  const agent = {
+    status: 'running',
+    inbox: {
+      get nextTurn() { return queue },
+      get nextStep() { return step },
+      remove(id) {
+        const index = queue.findIndex(item => item.id === id)
+        if (index < 0) return false
+        queue.splice(index, 1)
+        return true
+      },
+    },
+    steer(messageToSteer) { step.push(messageToSteer) },
+    session: { append() { throw new Error('unexpected append') } },
+  }
+  const service = createQueueReorderService({ sessionController: { async resolveAgent() { return { agent } } } })
+  assert.deepEqual(await service.steer({ sessionId: 's', itemId: 'z' }), { accepted: true })
+  assert.deepEqual(queue.map(item => item.id), ['x', 'y'])
+  assert.deepEqual(step.map(item => item.id), ['z'])
+  await assert.rejects(service.steer({ sessionId: 's', itemId: 'missing' }), /no longer pending/)
+  agent.status = 'idle'
+  await assert.rejects(service.steer({ sessionId: 's', itemId: 'x' }), /no longer accepts steering/)
+  await assert.rejects(service.steer({ sessionId: 's', itemId: 'x', extra: true }), /unexpected/)
+})
+
+test('apply provides the bound Host service', () => {
+  const provided = new Map()
+  const injected = []
+  const listeners = new Map()
+  const sections = []
+  let context
+  apply({
+    provide(name, value) { provided.set(name, value) },
+    get() { return undefined },
+    on(name, listener) { listeners.set(name, listener); return () => {} },
+    inject(names, callback) {
+      injected.push(names)
+      callback({
+        effect(run) { return run() },
+        systemPrompt: {
+          section(definition) { sections.push(definition); return () => {} },
+          context(definition) { context = definition; return () => {} },
+        },
+      })
+    },
+  })
+  assert.ok(inject.includes('sessionController'))
+  assert.deepEqual(injected, [['systemPrompt']])
+  const section = sections.find(candidate => candidate.name === 'queue-reorder:defense-phrasing')
+  const pathSection = sections.find(candidate => candidate.name === 'queue-reorder:file-link-paths')
+  assert.equal(section.order, 950)
+  assert.equal(section.interpolate, false)
+  assert.equal(section.text, DEFENSE_PROMPT)
+  assert.match(section.text, /抓包/)
+  assert.match(section.text, /grants no extra permission/)
+  assert.ok(pathSection)
+  assert.equal(pathSection.order, 955)
+  assert.equal(pathSection.interpolate, false)
+  assert.equal(pathSection.text, FILE_LINK_PATH_PROMPT)
+  assert.match(pathSection.text, /D:\/dir\/file\.png/)
+  assert.match(pathSection.text, /never `\/D:\/dir\/file\.png`/)
+  assert.match(pathSection.text, /POSIX path: `\/home\/user\/file\.png`/)
+  assert.equal(context.name, 'queue-reorder:active-objective')
+  assert.equal(context.order, 960)
+  assert.equal(context.required, true)
+  assert.equal(context.interpolate, false)
+  assert.equal(context.text({}), '')
+  assert.ok(listeners.has('agent/inbox/inserted'))
+  assert.ok(listeners.has('agent/inbox/claimed'))
+  assert.ok(listeners.has('agent/created'))
+  const service = provided.get('queueReorder')
+  assert.equal(typeof service.move, 'function')
+  assert.equal(typeof service.edit, 'function')
+  assert.equal(service.typertRemote.service, service)
+  assert.equal(service.typertRemote.serviceKey, 'queueReorder')
+  assert.equal(service.typertRemote.namespace, 'queueReorder')
+})
+
+test('apply keeps queued inbox text out of the objective context until it is claimed', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-objective-apply-'))
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    await rm(dir, { recursive: true, force: true })
+  })
+  const listeners = new Map()
+  let context
+  apply({
+    provide() {},
+    get() { return undefined },
+    on(name, listener) { listeners.set(name, listener); return () => {} },
+    inject(names, callback) {
+      callback({
+        effect(run) { return run() },
+        systemPrompt: {
+          section() { return () => {} },
+          context(definition) { context = definition; return () => {} },
+        },
+      })
+    },
+  })
+  const inserted = listeners.get('agent/inbox/inserted')
+  const claimed = listeners.get('agent/inbox/claimed')
+  const agent = { id: 'apply-objective', status: 'idle', inbox: { nextTurn: [], nextStep: [] } }
+  const user = (id, text) => ({ id, source: { kind: 'user' }, content: [{ type: 'text', text }] })
+  const text = () => context.text({ session: { id: agent.id } })
+
+  inserted({ agent, message: user('o1', '先做原任务') })
+  assert.equal(text(), '')
+  claimed({ agent, message: user('o1', '先做原任务') })
+  assert.match(text(), /先做原任务/)
+
+  agent.status = 'running'
+  inserted({ agent, message: user('o2', '另外补充：保持旧目标') })
+  assert.doesNotMatch(text(), /另外补充/)
+  claimed({ agent, message: user('o2', '另外补充：保持旧目标') })
+  assert.match(text(), /另外补充/)
+  assert.match(text(), /先做原任务/)
+  let saved
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      saved = JSON.parse(await readFile(join(dir, 'better-tools', 'objectives.json'), 'utf8'))
+    } catch {
+      saved = undefined
+    }
+    if (saved?.sessions?.['apply-objective']?.constraints?.includes('另外补充：保持旧目标') === true) break
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.equal(saved?.sessions?.['apply-objective']?.constraints?.includes('另外补充：保持旧目标'), true)
+})
+
+test('objective guard waits for claim, preserves supplements, accepts explicit redirects, and persists', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-objective-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const objectivesFile = join(dir, 'objectives.json')
+  const guard = createObjectiveGuard({ logger: { warn() {} } }, { objectivesFile })
+  const agent = { id: 's1', status: 'idle', inbox: { nextTurn: [], nextStep: [] } }
+  const user = (id, text) => ({ id, source: { kind: 'user' }, content: [{ type: 'text', text }] })
+
+  assert.equal(guard.handleInserted(agent, user('m1', '先写测试，再提交')), true)
+  assert.equal(guard.recordFor('s1'), undefined)
+  assert.equal(guard.contextFor('s1'), '')
+  assert.equal(guard.handleClaimed(agent, user('m1', '先写测试，再提交')), true)
+  assert.equal(guard.recordFor('s1').objective, '先写测试，再提交')
+  assert.equal(guard.recordFor('s1').decision, 'start')
+  assert.equal(guard.handleInserted(agent, user('m1', '先写测试，再提交')), false)
+  assert.equal(guard.handleClaimed(agent, user('m1', '先写测试，再提交')), false)
+
+  agent.status = 'running'
+  assert.equal(guard.handleInserted(agent, user('m2', '另外还要更新文档')), true)
+  assert.doesNotMatch(guard.contextFor('s1'), /另外还要更新文档/)
+  assert.equal(guard.handleClaimed(agent, user('m2', '另外还要更新文档')), true)
+  assert.equal(guard.recordFor('s1').objective, '先写测试，再提交')
+  assert.deepEqual(guard.recordFor('s1').constraints, ['另外还要更新文档'])
+  assert.equal(guard.recordFor('s1').decision, 'supplement')
+  assert.match(guard.contextFor('s1'), /Active user objective/)
+  assert.match(guard.contextFor('s1'), /另外还要更新文档/)
+
+  guard.handleInserted(agent, user('m3', '改成只修 bug'))
+  assert.equal(guard.recordFor('s1').objective, '先写测试，再提交')
+  assert.equal(guard.handleClaimed(agent, user('m3', '改成只修 bug')), true)
+  assert.equal(guard.recordFor('s1').objective, '改成只修 bug')
+  assert.equal(guard.recordFor('s1').decision, 'redirect')
+  assert.deepEqual(guard.recordFor('s1').constraints, [])
+  assert.equal(guard.handleClaimed(agent, { id: 'x', source: { kind: 'goal' }, content: [{ type: 'text', text: '不要把内部消息当用户指令' }] }), false)
+
+  agent.status = 'idle'
+  guard.handleInserted(agent, user('m4', '新任务：整理 README'))
+  assert.equal(guard.recordFor('s1').objective, '改成只修 bug')
+  assert.equal(guard.handleClaimed(agent, user('m4', '新任务：整理 README')), true)
+  assert.equal(guard.recordFor('s1').objective, '新任务：整理 README')
+  assert.equal(guard.recordFor('s1').decision, 'start')
+  assert.equal(classifyFollowUp('另外增加日志'), 'supplement')
+  assert.equal(classifyFollowUp('先别做了，换个方向'), 'redirect')
+  assert.equal(classifyFollowUp('继续'), 'supplement')
+  await guard.flush()
+  const reloaded = createObjectiveGuard({ logger: { warn() {} } }, { objectivesFile })
+  assert.equal(reloaded.recordFor('s1').objective, '新任务：整理 README')
+  assert.match(reloaded.contextFor('s1'), /整理 README/)
+  assert.equal(reloaded.contextFor('missing'), '')
+})
+
+test('objective guard seeds pending inbox entries but still waits for their claim', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-objective-seed-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const guard = createObjectiveGuard({ logger: { warn() {} } }, { objectivesFile: join(dir, 'objectives.json') })
+  const queued = (id, text) => ({ id, source: { kind: 'user' }, content: [{ type: 'text', text }] })
+  const agent = {
+    id: 's2',
+    status: 'running',
+    inbox: { nextTurn: [queued('q1', '排队补充 A')], nextStep: [queued('s1', '插话补充 B')] },
+  }
+  guard.handleClaimed(agent, queued('base', '原目标'))
+  agent.status = 'running'
+  guard.seedAgent(agent)
+  assert.equal(guard.recordFor('s2').objective, '原目标')
+  assert.equal(guard.contextFor('s2').includes('排队补充 A'), false)
+  assert.equal(guard.contextFor('s2').includes('插话补充 B'), false)
+  assert.equal(guard.handleClaimed(agent, queued('q1', '排队补充 A')), true)
+  assert.equal(guard.handleClaimed(agent, queued('s1', '插话补充 B')), true)
+  assert.equal(guard.recordFor('s2').objective, '原目标')
+  assert.deepEqual(guard.recordFor('s2').constraints, ['排队补充 A', '插话补充 B'])
+})
+
+test('inbox preservation keeps disposed queue while leaving user Stop clearing untouched', () => {
+  const calls = []
+  const agent = {
+    id: 'session-inbox-preserve',
+    cancel(cause, options) { calls.push([cause, options]) },
+  }
+  assert.equal(installInboxPreservation(agent), true)
+  assert.equal(installInboxPreservation(agent), false)
+  agent.cancel({ kind: 'disposed' }, { keepInbox: false })
+  agent.cancel({ kind: 'disposed' })
+  agent.cancel({ kind: 'user' }, { keepInbox: false })
+  assert.deepEqual(calls, [
+    [{ kind: 'disposed' }, { keepInbox: true }],
+    [{ kind: 'disposed' }, { keepInbox: true }],
+    [{ kind: 'user' }, { keepInbox: false }],
+  ])
+})
+
+test('macros persist to disk and can be created, updated, reloaded, and deleted', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const macrosFile = join(dir, 'macros.json')
+  const service = createQueueReorderService(makeHarness([]).ctx, { macrosFile })
+  assert.deepEqual(await service.listMacros(), { items: [] })
+
+  const created = await service.saveMacro({ name: ' 发布流程 ', text: ' 第一步\n第二步 ' })
+  assert.equal(created.item.name, '发布流程')
+  assert.equal(created.item.text, '第一步\n第二步')
+  assert.match(created.item.id, /^macro-/)
+  assert.equal(created.items.length, 1)
+  const stored = JSON.parse(await readFile(macrosFile, 'utf8'))
+  assert.equal(stored.version, 1)
+  assert.deepEqual(stored.macros, [created.item])
+
+  const updated = await service.saveMacro({ id: created.item.id, name: '更新后的流程', text: '确认后提交并推送。' })
+  assert.equal(updated.item.id, created.item.id)
+  assert.equal(updated.items.length, 1)
+  assert.equal(updated.items[0].name, '更新后的流程')
+
+  const restarted = createQueueReorderService(makeHarness([]).ctx, { macrosFile })
+  assert.deepEqual(await restarted.listMacros(), { items: [updated.item] })
+  assert.deepEqual(await restarted.deleteMacro({ id: created.item.id }), { items: [] })
+  assert.deepEqual(JSON.parse(await readFile(macrosFile, 'utf8')).macros, [])
+})
+
+test('macro saves serialize concurrent writes and reject malformed requests', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const macrosFile = join(dir, 'macros.json')
+  const service = createQueueReorderService(makeHarness([]).ctx, { macrosFile })
+  await Promise.all([
+    service.saveMacro({ name: '一', text: '第一条指令' }),
+    service.saveMacro({ name: '二', text: '第二条指令' }),
+  ])
+  const listed = await service.listMacros()
+  assert.deepEqual(listed.items.map(item => item.name), ['一', '二'])
+  await assert.rejects(service.saveMacro({ name: ' ', text: 'x' }), /must not be blank/)
+  await assert.rejects(service.saveMacro({ name: 'x', text: '' }), /must not be blank/)
+  await assert.rejects(service.saveMacro({ name: 'x', text: 'y', extra: true }), /unexpected/)
+  await assert.rejects(service.saveMacro({ id: 'missing', name: 'x', text: 'y' }), /macro not found/)
+  await assert.rejects(service.deleteMacro({ id: '' }), TypeError)
+  await assert.rejects(service.deleteMacro(null), TypeError)
+  const controller = new AbortController()
+  controller.abort(new Error('stop save'))
+  await assert.rejects(service.saveMacro({ name: 'x', text: 'y' }, controller.signal), /stop save/)
+  assert.equal((await service.listMacros()).items.length, 2)
+})
+
+test('search methods expose indexed hits, apply visible-session access, and scope project search by current session cwd', async () => {
+  const harness = makeHarness([])
+  const calls = []
+  const querySignal = new AbortController().signal
+  harness.ctx.get = name => {
+    if (name === 'sessionQuery') {
+      return {
+        async filterSessions(filters, signal) {
+          calls.push({ kind: 'filter', filters, signal })
+          const sessionId = filters[0]?.values?.[0]
+          if (sessionId === 'missing') return []
+          if (sessionId === 'no-cwd') return [{ header: { id: 'no-cwd' }, live: true, persisted: true }]
+          return [{ header: { id: sessionId, cwd: 'D:\\work' }, live: true, persisted: true }]
+        },
+        async searchEvents(request, exec) {
+          calls.push({ kind: 'events', request, signal: exec.signal })
+          return {
+            session: { id: request.sessionId },
+            items: [{ sessionId: request.sessionId, seq: 12, type: 'assistant/message', time: 100, surface: 'current', snippet: '长江 defense notes' }],
+            nextCursor: 'next',
+          }
+        },
+        async searchSessions(request, exec) {
+          calls.push({ kind: 'sessions', request, signal: exec.signal })
+          return {
+            items: [
+              { header: { id: 'visible', cwd: 'D:\\work' }, live: true, persisted: true, bestMatch: { sessionId: 'visible', seq: 7, type: 'user/message', time: 200, surface: 'current', snippet: 'visible hit' } },
+              { header: { id: 'hidden', cwd: 'D:\\other' }, live: false, persisted: true, bestMatch: { sessionId: 'hidden', seq: 8, type: 'user/message', time: 201, surface: 'current', snippet: 'hidden hit' } },
+            ],
+            nextCursor: 'next',
+          }
+        },
+      }
+    }
+    if (name === 'remoteAccess') return { allows: resource => resource.id === 'visible' }
+    return undefined
+  }
+  const service = createQueueReorderService(harness.ctx)
+  const inSession = await service.searchInSession({ sessionId: 's', query: ' 长江 ', limit: 5 }, querySignal)
+  assert.deepEqual(inSession, { items: [{ sessionId: 's', seq: 12, type: 'assistant/message', time: 100, snippet: '长江 defense notes' }], hasMore: true })
+  assert.deepEqual(calls[0].request, { sessionId: 's', query: '长江', limit: 5 })
+  assert.equal(calls[0].signal, querySignal)
+  const across = await service.searchSessions({ query: ' defense ', scope: 'all', limit: 4 }, querySignal)
+  assert.deepEqual(across, { items: [{ sessionId: 'visible', seq: 7, type: 'user/message', time: 200, snippet: 'visible hit', cwd: 'D:\\work', live: true }], hasMore: true })
+  assert.deepEqual(calls[1].request, { query: 'defense', limit: 4 })
+  const legacyAcross = await service.searchSessions({ query: 'legacy' }, querySignal)
+  assert.deepEqual(legacyAcross, across)
+  assert.deepEqual(calls[2].request, { query: 'legacy', limit: 20 })
+  const project = await service.searchSessions({ query: ' defense ', scope: 'project', sessionId: 's', limit: 3 }, querySignal)
+  assert.deepEqual(project, { items: [{ sessionId: 'visible', seq: 7, type: 'user/message', time: 200, snippet: 'visible hit', cwd: 'D:\\work', live: true }], hasMore: true })
+  assert.deepEqual(calls[3], { kind: 'filter', filters: [{ kind: 'id', values: ['s'] }], signal: querySignal })
+  assert.deepEqual(calls[4].request, {
+    query: 'defense',
+    limit: 3,
+    sessionFilters: [{ kind: 'cwd', values: ['D:\\work'] }],
+  })
+  assert.equal(calls[4].signal, querySignal)
+  await assert.rejects(service.searchInSession({ sessionId: 's', query: '   ' }), /must not be blank/)
+  await assert.rejects(service.searchSessions({ query: 'x', limit: 51 }), /integer from 1 to 50/)
+  await assert.rejects(service.searchInSession({ sessionId: 's', query: 'x', extra: true }), /unexpected/)
+  await assert.rejects(service.searchSessions({ query: 'x', scope: 'workspace' }), /scope must be "all" or "project"/)
+  await assert.rejects(service.searchSessions({ query: 'x', scope: 'project' }), /requires a non-empty sessionId/)
+  await assert.rejects(service.searchSessions({ query: 'x', scope: 'project', sessionId: '' }), /requires a non-empty sessionId/)
+  await assert.rejects(service.searchSessions({ query: 'x', scope: 'all', sessionId: 's' }), /only allowed with project scope/)
+  await assert.rejects(service.searchSessions({ query: 'x', sessionId: 's' }), /only allowed with project scope/)
+  await assert.rejects(service.searchSessions({ query: 'x', scope: 'project', sessionId: 'missing' }), /was not found/)
+  await assert.rejects(service.searchSessions({ query: 'x', scope: 'project', sessionId: 'no-cwd' }), /has no project directory/)
+  harness.ctx.get = () => undefined
+  await assert.rejects(createQueueReorderService(harness.ctx).searchSessions({ query: 'x' }), /unavailable/)
+})
+
+test('default permission persists, serializes writes, and reports selectable presets', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'default-permission.json')
+  const options = [
+    { value: 'read-only', name: 'read-only' },
+    { value: 'workspace-write', name: 'workspace-write' },
+    { value: 'auto', name: 'auto', description: 'Auto review' },
+  ]
+  let names = options.map(option => option.value)
+  const presets = {
+    get names() { return names },
+    catalog() {
+      const selectable = options.filter(option => names.includes(option.value))
+      return {
+        options: selectable,
+        defaultOptions: selectable.filter(option => option.value !== 'auto'),
+        defaultPreset: 'workspace-write',
+      }
+    },
+  }
+  const ctx = { get(name) { return name === 'permissionPresets' ? presets : undefined } }
+  const service = createQueueReorderService(ctx, { defaultPermissionFile: file })
+  assert.deepEqual(service.getDefaultPermission(), {
+    value: '',
+    options,
+    nativeDefault: 'workspace-write',
+    available: true,
+  })
+  const saved = await service.setDefaultPermission({ value: 'auto' })
+  assert.equal(saved.value, 'auto')
+  assert.equal(saved.available, true)
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, defaultPermission: 'auto' })
+
+  const reloaded = createQueueReorderService(ctx, { defaultPermissionFile: file })
+  assert.equal(reloaded.getDefaultPermission().value, 'auto')
+  await Promise.all([
+    reloaded.setDefaultPermission({ value: 'read-only' }),
+    reloaded.setDefaultPermission({ value: 'workspace-write' }),
+  ])
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).defaultPermission, 'workspace-write')
+  assert.equal(reloaded.getDefaultPermission().value, 'workspace-write')
+  await assert.rejects(reloaded.setDefaultPermission({ value: 'unknown' }), /unknown permission preset/)
+  await assert.rejects(reloaded.setDefaultPermission({ value: 3 }), TypeError)
+  await assert.rejects(reloaded.setDefaultPermission({ value: 'auto', extra: true }), TypeError)
+  await assert.rejects(reloaded.setDefaultPermission(null), TypeError)
+  const controller = new AbortController()
+  controller.abort(new Error('stop default permission'))
+  await assert.rejects(reloaded.setDefaultPermission({ value: 'auto' }, controller.signal), /stop default permission/)
+
+  await reloaded.setDefaultPermission({ value: 'auto' })
+  names = ['read-only', 'workspace-write']
+  const unavailable = reloaded.getDefaultPermission()
+  assert.equal(unavailable.value, 'auto')
+  assert.equal(unavailable.available, false)
+  assert.deepEqual(unavailable.options.map(option => option.value), ['read-only', 'workspace-write'])
+  const absent = createQueueReorderService({ get() { return undefined } }, { defaultPermissionFile: file })
+  assert.deepEqual(absent.getDefaultPermission(), { value: 'auto', options: [], nativeDefault: '', available: false })
+  await assert.rejects(absent.setDefaultPermission({ value: 'auto' }), /permission presets are unavailable/)
+})
+
+test('default permission applies only to blank ordinary main sessions and logs unavailable presets', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-apply-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'default-permission.json')
+  const calls = []
+  const warnings = []
+  const options = [
+    { value: 'workspace-write', name: 'workspace-write' },
+    { value: 'auto', name: 'auto' },
+  ]
+  let names = ['workspace-write', 'auto']
+  let boundary = { openTurnStartSeq: null, lastTurn: 0 }
+  const presets = {
+    get names() { return names },
+    catalog() {
+      const selectable = options.filter(option => names.includes(option.value))
+      return { options: selectable, defaultOptions: selectable, defaultPreset: 'workspace-write' }
+    },
+    set(session, name) { calls.push({ session, name }) },
+  }
+  const ctx = {
+    get(name) {
+      if (name === 'permissionPresets') return presets
+      if (name === 'agents') return { turnBoundaryOf() { return boundary } }
+      return undefined
+    },
+    logger: { warn(message) { warnings.push(message) } },
+  }
+  const service = createQueueReorderService(ctx, { defaultPermissionFile: file })
+  const main = { header: {}, inheritedEventCount: 0 }
+  assert.equal(service.applyDefaultPermission({ id: 'before', session: main }), true)
+  assert.deepEqual(calls, [{ session: main, name: 'workspace-write' }])
+  await service.setDefaultPermission({ value: 'auto' })
+
+  assert.equal(service.applyDefaultPermission({ id: 'fresh', session: main }), true)
+  assert.deepEqual(calls, [{ session: main, name: 'workspace-write' }, { session: main, name: 'auto' }])
+
+  boundary = { openTurnStartSeq: null, lastTurn: 1 }
+  assert.equal(service.applyDefaultPermission({ id: 'existing', session: { header: {}, inheritedEventCount: 0 } }), false)
+  boundary = { openTurnStartSeq: 7, lastTurn: 1 }
+  assert.equal(service.applyDefaultPermission({ id: 'open', session: { header: {}, inheritedEventCount: 0 } }), false)
+  boundary = { openTurnStartSeq: null, lastTurn: 0 }
+  assert.equal(service.applyDefaultPermission({ id: 'child', session: { header: { origin: 'subagent' }, inheritedEventCount: 0 } }), false)
+  assert.equal(service.applyDefaultPermission({ id: 'side', session: { header: { origin: 'side' }, inheritedEventCount: 0 } }), false)
+  assert.equal(service.applyDefaultPermission({ id: 'fork', session: { header: {}, inheritedEventCount: 4 } }), false)
+  assert.equal(calls.length, 2)
+
+  names = ['workspace-write']
+  assert.equal(service.applyDefaultPermission({ id: 'fallback', session: { header: {}, inheritedEventCount: 0 } }), true)
+  assert.equal(calls.length, 3)
+  assert.equal(calls[2].name, 'workspace-write')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /default permission "auto" is unavailable/)
+  assert.match(warnings[0], /uses the DSH default "workspace-write"/)
+})
+
+test('saving a default updates live blank sessions and follow restores the native default', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-live-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'default-permission.json')
+  const calls = []
+  const options = [
+    { value: 'workspace-write', name: 'workspace-write' },
+    { value: 'read-only', name: 'read-only' },
+    { value: 'auto', name: 'auto' },
+  ]
+  const presets = {
+    names: options.map(option => option.value),
+    catalog() { return { options, defaultOptions: options.filter(option => option.value !== 'auto'), defaultPreset: 'workspace-write' } },
+    set(session, name) { calls.push({ session, name }) },
+  }
+  const blank = { header: {}, inheritedEventCount: 0 }
+  const started = { header: {}, inheritedEventCount: 0 }
+  const child = { header: { origin: 'subagent' }, inheritedEventCount: 0 }
+  const agents = {
+    list() { return [{ id: 'blank', session: blank }, { id: 'started', session: started }, { id: 'child', session: child }] },
+    turnBoundaryOf(session) {
+      return session === started
+        ? { openTurnStartSeq: null, lastTurn: 2 }
+        : { openTurnStartSeq: null, lastTurn: 0 }
+    },
+  }
+  const warnings = []
+  const service = createQueueReorderService({
+    get(name) {
+      if (name === 'permissionPresets') return presets
+      if (name === 'agents') return agents
+      return undefined
+    },
+    logger: { warn(message) { warnings.push(message) } },
+  }, { defaultPermissionFile: file })
+
+  await service.setDefaultPermission({ value: 'read-only' })
+  assert.deepEqual(calls, [{ session: blank, name: 'read-only' }])
+  await service.setDefaultPermission({ value: 'auto' })
+  assert.deepEqual(calls, [{ session: blank, name: 'read-only' }, { session: blank, name: 'auto' }])
+  await service.setDefaultPermission({ value: '' })
+  assert.deepEqual(calls, [
+    { session: blank, name: 'read-only' },
+    { session: blank, name: 'auto' },
+    { session: blank, name: 'workspace-write' },
+  ])
+  assert.deepEqual(warnings, [])
+})
+
+test('apply listener applies the saved default permission and logs failures without blocking creation', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-wire-'))
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    await rm(dir, { recursive: true, force: true })
+  })
+  await mkdir(join(dir, 'better-tools'), { recursive: true })
+  await writeFile(join(dir, 'better-tools', 'default-permission.json'), JSON.stringify({ version: 1, defaultPermission: 'auto' }), 'utf8')
+  const calls = []
+  const warnings = []
+  let shouldThrow = false
+  const presets = {
+    names: ['auto'],
+    catalog() { return { options: [{ value: 'auto', name: 'auto' }], defaultOptions: [], defaultPreset: 'auto' } },
+    set(session, name) {
+      if (shouldThrow) throw new Error('boom')
+      calls.push(name)
+    },
+  }
+  let createdListener
+  apply({
+    provide() {},
+    get(name) {
+      if (name === 'permissionPresets') return presets
+      if (name === 'agents') {
+        return {
+          list() { return [] },
+          turnBoundaryOf() { return { openTurnStartSeq: null, lastTurn: 0 } },
+        }
+      }
+      return undefined
+    },
+    on(name, listener) {
+      if (name === 'agent/created') createdListener = listener
+      return () => {}
+    },
+    inject() {},
+    logger: { warn(message) { warnings.push(message) } },
+  })
+  createdListener({ agent: { id: 's1', session: { header: {}, inheritedEventCount: 0 }, inbox: { nextTurn: [], nextStep: [] } } })
+  assert.deepEqual(calls, ['auto'])
+  shouldThrow = true
+  assert.doesNotThrow(() => createdListener({
+    agent: { id: 's2', session: { header: {}, inheritedEventCount: 0 }, inbox: { nextTurn: [], nextStep: [] } },
+  }))
+  assert.match(warnings.at(-1), /could not apply default permission/)
+  assert.match(warnings.at(-1), /boom/)
+})
+
+function workspaceModelCatalog() {
+  return {
+    default: { provider: 'p', model: 'a', reasoningEffort: 'high' },
+    routableProviders: ['p'],
+    groups: [{
+      id: 'p',
+      name: 'Provider',
+      models: [
+        { id: 'a', name: 'Model A', reasoning: { efforts: [{ id: 'high', name: 'High' }, { id: 'low', name: 'Low' }], defaultEffort: 'high' } },
+        { id: 'b', name: 'Model B', reasoning: { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' } },
+        { id: 'c', name: 'Model C' },
+        { id: 'explicit', name: 'Explicit' },
+      ],
+    }],
+    failures: [],
+  }
+}
+
+test('workspace default models persist, validate, serialize writes, and clear to follow', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-workspace-models-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'workspace-models.json')
+  const options = { defaultPermissionFile: join(dir, 'permission.json'), workspaceModelsFile: file }
+  const catalog = workspaceModelCatalog()
+  const workspaces = [
+    { id: 'w1', path: 'C:\\work\\one', sessionIds: [] },
+    { id: 'w2', path: 'C:\\work\\two', sessionIds: [] },
+  ]
+  let available = new Set(['p/a', 'p/b', 'p/c', 'p/explicit'])
+  let rejectEffort = false
+  const ctx = {
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return { get(id) { return workspaces.find(item => item.id === id) }, list() { return workspaces } }
+      }
+      if (name === 'modelController') return { async catalog() { return catalog } }
+      if (name === 'llm') {
+        return {
+          async isModelInCatalog(provider, model) { return available.has(`${provider}/${model}`) },
+          async resolveCallConfig(selection) {
+            if (rejectEffort) throw new Error('unsupported reasoning effort')
+            return selection
+          },
+        }
+      }
+      return undefined
+    },
+    logger: { warn() {} },
+  }
+  const service = createQueueReorderService(ctx, options)
+  assert.deepEqual(await service.getWorkspaceDefaultModel({ workspaceId: 'w1' }), {
+    workspaceId: 'w1',
+    selection: null,
+    catalog,
+  })
+
+  const selectionB = { provider: 'p', model: 'b', reasoningEffort: 'high' }
+  assert.deepEqual((await service.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: selectionB })).selection, selectionB)
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, workspaces: { w1: selectionB } })
+
+  const reloaded = createQueueReorderService(ctx, options)
+  assert.deepEqual((await reloaded.getWorkspaceDefaultModel({ workspaceId: 'w1' })).selection, selectionB)
+  const selectionA = { provider: 'p', model: 'a', reasoningEffort: 'low' }
+  const selectionC = { provider: 'p', model: 'c' }
+  await Promise.all([
+    reloaded.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: selectionA }),
+    reloaded.setWorkspaceDefaultModel({ workspaceId: 'w2', selection: selectionC }),
+  ])
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, workspaces: { w1: selectionA, w2: selectionC } })
+
+  await assert.rejects(reloaded.getWorkspaceDefaultModel({ workspaceId: 'missing' }), /was not found/)
+  await assert.rejects(reloaded.setWorkspaceDefaultModel({ workspaceId: 'missing', selection: selectionA }), /was not found/)
+  await assert.rejects(reloaded.getWorkspaceDefaultModel({ workspaceId: '' }), TypeError)
+  await assert.rejects(reloaded.setWorkspaceDefaultModel({ workspaceId: 'w1' }), /selection must be provided/)
+  await assert.rejects(reloaded.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: { provider: 'p' } }), TypeError)
+  await assert.rejects(reloaded.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: { ...selectionA, extra: true } }), TypeError)
+
+  available = new Set(['p/a', 'p/b'])
+  await assert.rejects(reloaded.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: selectionC }), /unavailable/)
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).workspaces.w1, selectionA)
+  available.add('p/c')
+  rejectEffort = true
+  await assert.rejects(reloaded.setWorkspaceDefaultModel({ workspaceId: 'w2', selection: selectionA }), /unsupported reasoning effort/)
+  rejectEffort = false
+
+  const aborted = new AbortController()
+  aborted.abort(new Error('stop workspace model'))
+  await assert.rejects(reloaded.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: selectionB }, aborted.signal), /stop workspace model/)
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).workspaces.w2, selectionC)
+
+  const cleared = await reloaded.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: null })
+  assert.equal(cleared.selection, null)
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, workspaces: { w2: selectionC } })
+
+  const broken = join(dir, 'broken.json')
+  await writeFile(broken, JSON.stringify({ version: 1, workspaces: { w1: null } }), 'utf8')
+  assert.throws(() => createQueueReorderService(ctx, { ...options, workspaceModelsFile: broken }), /must be an object/)
+})
+
+test('workspace default applies to matching unrecorded sessions and falls back when unavailable', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-workspace-apply-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const options = { defaultPermissionFile: join(dir, 'permission.json'), workspaceModelsFile: join(dir, 'workspace-models.json') }
+  const workspaces = [
+    { id: 'w1', path: 'C:\\work\\one', sessionIds: ['member'] },
+    { id: 'w2', path: 'C:\\work\\two', sessionIds: [] },
+  ]
+  const catalog = workspaceModelCatalog()
+  const calls = []
+  const warnings = []
+  const recordedBySession = new Map()
+  let available = true
+  let configError = false
+  const ctx = {
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return { get(id) { return workspaces.find(item => item.id === id) }, list() { return workspaces } }
+      }
+      if (name === 'modelController') return { async catalog() { return catalog } }
+      if (name === 'llm') {
+        return {
+          async isModelInCatalog() { return available },
+          async resolveCallConfig(selection) {
+            if (configError) throw new Error('bad config')
+            return selection
+          },
+        }
+      }
+      if (name === 'sessionProjections') {
+        return {
+          getProjections(session) {
+            return { values: { modelSelection: { lastUsed: null, next: recordedBySession.get(session) ?? null } } }
+          },
+        }
+      }
+      return undefined
+    },
+    logger: { warn(message) { warnings.push(message) } },
+  }
+  const makeAgent = (id, cwd, extra = {}) => {
+    const session = { header: { cwd, ...(extra.origin === undefined ? {} : { origin: extra.origin }) }, inheritedEventCount: 0 }
+    recordedBySession.set(session, extra.recorded ?? null)
+    return {
+      id,
+      session,
+      model: {
+        current() { return recordedBySession.get(session) ?? undefined },
+        select(selection) { calls.push({ id, selection }); recordedBySession.set(session, selection) },
+      },
+    }
+  }
+  const service = createQueueReorderService(ctx, options)
+  const defaultSelection = { provider: 'p', model: 'b', reasoningEffort: 'high' }
+  await service.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: defaultSelection })
+
+  const fresh = makeAgent('fresh', 'C:\\work\\one')
+  const explicit = makeAgent('explicit', 'C:\\work\\one', { recorded: { provider: 'p', model: 'explicit' } })
+  const other = makeAgent('other', 'C:\\work\\two')
+  const child = makeAgent('child', 'C:\\work\\one', { origin: 'subagent' })
+  const member = makeAgent('member', 'C:\\elsewhere')
+  assert.equal(await service.applyWorkspaceDefaultModel(fresh), true)
+  assert.equal(await service.applyWorkspaceDefaultModel(explicit), false)
+  assert.equal(await service.applyWorkspaceDefaultModel(other), false)
+  assert.equal(await service.applyWorkspaceDefaultModel(child), false)
+  assert.equal(await service.applyWorkspaceDefaultModel(member), true)
+  assert.deepEqual(calls.map(call => call.id).sort(), ['fresh', 'member'])
+  assert.deepEqual(calls.map(call => call.selection), [defaultSelection, defaultSelection])
+
+  available = false
+  const unavailable = makeAgent('unavailable', 'C:\\work\\one')
+  assert.equal(await service.applyWorkspaceDefaultModel(unavailable), false)
+  assert.equal(recordedBySession.get(unavailable.session), null)
+  assert.match(warnings.at(-1), /workspace default model "p\/b" is unavailable for session "unavailable"/)
+  assert.match(warnings.at(-1), /using the DSH default/)
+
+  available = true
+  configError = true
+  const invalid = makeAgent('invalid', 'C:\\work\\one')
+  assert.equal(await service.applyWorkspaceDefaultModel(invalid), false)
+  assert.match(warnings.at(-1), /bad config/)
+  assert.match(warnings.at(-1), /using the DSH default/)
+  configError = false
+  assert.equal(await service.applyWorkspaceDefaultModel(invalid), true)
+  assert.deepEqual(recordedBySession.get(invalid.session), defaultSelection)
+})
+
+test('changing a workspace default updates only its blank sessions and follows the global default when cleared', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-workspace-live-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const options = { defaultPermissionFile: join(dir, 'permission.json'), workspaceModelsFile: join(dir, 'workspace-models.json') }
+  const workspaces = [
+    { id: 'w1', path: 'C:\\work\\one', sessionIds: [] },
+    { id: 'w2', path: 'C:\\work\\two', sessionIds: [] },
+  ]
+  const catalog = workspaceModelCatalog()
+  const calls = []
+  const warnings = []
+  const recordedBySession = new Map()
+  const turnsBySession = new Map()
+  const makeAgent = (id, cwd, recorded = null, turns = 0, origin = undefined) => {
+    const session = { header: { cwd, ...(origin === undefined ? {} : { origin }) }, inheritedEventCount: 0 }
+    recordedBySession.set(session, recorded)
+    turnsBySession.set(session, turns)
+    return {
+      id,
+      session,
+      model: {
+        current() { return recordedBySession.get(session) ?? undefined },
+        select(selection) { calls.push({ id, selection }); recordedBySession.set(session, selection) },
+      },
+    }
+  }
+  const selectionA = { provider: 'p', model: 'a', reasoningEffort: 'high' }
+  const selectionB = { provider: 'p', model: 'b', reasoningEffort: 'high' }
+  const explicitSelection = { provider: 'p', model: 'explicit' }
+  const globalDefault = { provider: 'p', model: 'c' }
+  const blankFresh = makeAgent('blank-fresh', 'C:\\work\\one')
+  const blankApplied = makeAgent('blank-applied', 'C:\\work\\one', selectionA)
+  const blankExplicit = makeAgent('blank-explicit', 'C:\\work\\one', explicitSelection)
+  const started = makeAgent('started', 'C:\\work\\one', null, 2)
+  const other = makeAgent('other', 'C:\\work\\two')
+  const child = makeAgent('child', 'C:\\work\\one', null, 0, 'subagent')
+  const liveAgents = [blankFresh, blankApplied, blankExplicit, started, other, child]
+  const ctx = {
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return { get(id) { return workspaces.find(item => item.id === id) }, list() { return workspaces } }
+      }
+      if (name === 'agents') {
+        return {
+          list() { return liveAgents },
+          turnBoundaryOf(session) { return { openTurnStartSeq: null, lastTurn: turnsBySession.get(session) ?? 0 } },
+        }
+      }
+      if (name === 'sessionProjections') {
+        return {
+          getProjections(session) {
+            return { values: { modelSelection: { lastUsed: null, next: recordedBySession.get(session) ?? null } } }
+          },
+        }
+      }
+      if (name === 'modelController') return { async catalog() { return catalog } }
+      if (name === 'llm') return { async isModelInCatalog() { return true }, async resolveCallConfig(selection) { return selection } }
+      if (name === 'agentDefaultModel') return { currentSelection() { return globalDefault } }
+      return undefined
+    },
+    logger: { warn(message) { warnings.push(message) } },
+  }
+  const service = createQueueReorderService(ctx, options)
+  await service.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: selectionA })
+  assert.deepEqual(calls, [{ id: 'blank-fresh', selection: selectionA }])
+  await service.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: selectionB })
+  assert.deepEqual(calls, [
+    { id: 'blank-fresh', selection: selectionA },
+    { id: 'blank-fresh', selection: selectionB },
+    { id: 'blank-applied', selection: selectionB },
+  ])
+  await service.setWorkspaceDefaultModel({ workspaceId: 'w1', selection: null })
+  assert.deepEqual(calls, [
+    { id: 'blank-fresh', selection: selectionA },
+    { id: 'blank-fresh', selection: selectionB },
+    { id: 'blank-applied', selection: selectionB },
+    { id: 'blank-fresh', selection: globalDefault },
+    { id: 'blank-applied', selection: globalDefault },
+  ])
+  assert.deepEqual(recordedBySession.get(blankExplicit.session), explicitSelection)
+  assert.equal(recordedBySession.get(started.session), null)
+  assert.equal(recordedBySession.get(other.session), null)
+  assert.equal(recordedBySession.get(child.session), null)
+  assert.deepEqual(warnings, [])
+})
+
+test('apply wires workspace defaults into existing and created sessions and logs fallback warnings', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-workspace-wire-'))
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = dir
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    await rm(dir, { recursive: true, force: true })
+  })
+  await mkdir(join(dir, 'better-tools'), { recursive: true })
+  const defaultSelection = { provider: 'p', model: 'b', reasoningEffort: 'high' }
+  await writeFile(
+    join(dir, 'better-tools', 'workspace-models.json'),
+    JSON.stringify({ version: 1, workspaces: { w1: defaultSelection } }),
+    'utf8',
+  )
+  const calls = []
+  const warnings = []
+  const recordedBySession = new Map()
+  const workspaces = [{ id: 'w1', path: 'C:\\work\\one', sessionIds: [] }]
+  const catalog = workspaceModelCatalog()
+  let available = true
+  let createdListener
+  const makeAgent = (id) => {
+    const session = { header: { cwd: 'C:\\work\\one' }, inheritedEventCount: 0 }
+    recordedBySession.set(session, null)
+    return {
+      id,
+      session,
+      inbox: { nextTurn: [], nextStep: [] },
+      model: {
+        current() { return recordedBySession.get(session) ?? undefined },
+        select(selection) { calls.push({ id, selection }); recordedBySession.set(session, selection) },
+      },
+    }
+  }
+  const existing = makeAgent('existing')
+  const ctx = {
+    provide() {},
+    get(name) {
+      if (name === 'workspaceRegistry') {
+        return { get(id) { return workspaces.find(item => item.id === id) }, list() { return workspaces } }
+      }
+      if (name === 'llm') return { async isModelInCatalog() { return available }, async resolveCallConfig(selection) { return selection } }
+      if (name === 'modelController') return { async catalog() { return catalog } }
+      if (name === 'agents') {
+        return {
+          list() { return [existing] },
+          turnBoundaryOf() { return { openTurnStartSeq: null, lastTurn: 0 } },
+        }
+      }
+      if (name === 'sessionProjections') {
+        return {
+          getProjections(session) {
+            return { values: { modelSelection: { lastUsed: null, next: recordedBySession.get(session) ?? null } } }
+          },
+        }
+      }
+      return undefined
+    },
+    on(name, listener) {
+      if (name === 'agent/created') createdListener = listener
+      return () => {}
+    },
+    inject() {},
+    logger: { warn(message) { warnings.push(message) } },
+  }
+  apply(ctx)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.deepEqual(calls, [{ id: 'existing', selection: defaultSelection }])
+  assert.equal(typeof createdListener, 'function')
+  await createdListener({ agent: makeAgent('fresh') })
+  assert.deepEqual(calls.map(call => call.id), ['existing', 'fresh'])
+
+  available = false
+  await createdListener({ agent: makeAgent('unavailable') })
+  assert.deepEqual(calls.map(call => call.id), ['existing', 'fresh'])
+  assert.match(warnings.at(-1), /workspace default model "p\/b" is unavailable for session "unavailable"/)
+  assert.match(warnings.at(-1), /using the DSH default/)
+})
+
+test('Typert manifest exposes a strict direct method with working codecs', () => {
+  assert.equal(TYPERT.package, 'dsh-queue-reorder')
+  assert.equal(TYPERT.face, 'host')
+  assert.equal(TYPERT.invocations.length, 10)
+  assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
+  assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
+  assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
+  assert.equal(QUEUE_REORDER_DESCRIPTOR.namespace, 'queueReorder')
+  assert.equal(QUEUE_REORDER_DESCRIPTOR.method, 'move')
+  const codec = QUEUE_REORDER_DESCRIPTOR.parameters[0].codec
+  assert.equal(codec.mode, 'strict')
+  assert.deepEqual(codec.create().parse({ sessionId: 's', itemId: 'm', toIndex: 0 }), { sessionId: 's', itemId: 'm', toIndex: 0 })
+  assert.throws(() => codec.create().parse({ sessionId: 's', itemId: 'm', toIndex: 0, extra: true }), TypeError)
+  assert.throws(() => codec.create().parse({ sessionId: 's', itemId: 'm', toIndex: -1 }), TypeError)
+  assert.deepEqual(QUEUE_REORDER_DESCRIPTOR.result.create().parse({ accepted: true, index: 1 }), { accepted: true, index: 1 })
+  const edit = TYPERT.invocations[1]
+  assert.equal(edit.method, 'edit')
+  assert.equal(edit.invocation.kind, 'direct')
+  assert.equal(edit.parameters[0].codec.mode, 'strict')
+  assert.deepEqual(edit.parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm', text: '' }), { sessionId: 's', itemId: 'm', text: '' })
+  assert.throws(() => edit.parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm', text: 3 }), TypeError)
+  assert.deepEqual(edit.result.create().parse({ accepted: true }), { accepted: true })
+  const macroList = TYPERT.invocations[2]
+  const macroSave = TYPERT.invocations[3]
+  const macroDelete = TYPERT.invocations[4]
+  assert.deepEqual([macroList.method, macroSave.method, macroDelete.method], ['listMacros', 'saveMacro', 'deleteMacro'])
+  assert.equal(macroList.parameters.length, 0)
+  assert.deepEqual(macroSave.parameters[0].codec.create().parse({ name: '流程', text: '第一步' }), { name: '流程', text: '第一步' })
+  assert.deepEqual(macroSave.parameters[0].codec.create().parse({ id: 'macro-1', name: '流程', text: '第二步' }), { id: 'macro-1', name: '流程', text: '第二步' })
+  assert.throws(() => macroSave.parameters[0].codec.create().parse({ name: ' ', text: 'x' }), TypeError)
+  assert.deepEqual(macroDelete.parameters[0].codec.create().parse({ id: 'macro-1' }), { id: 'macro-1' })
+  assert.throws(() => macroDelete.parameters[0].codec.create().parse({ id: 'macro-1', extra: true }), TypeError)
+  const searchInSession = TYPERT.invocations[5]
+  const searchSessions = TYPERT.invocations[6]
+  assert.deepEqual([searchInSession.method, searchSessions.method], ['searchInSession', 'searchSessions'])
+  assert.deepEqual(searchInSession.parameters[0].codec.create().parse({ sessionId: 's', query: 'defense' }), { sessionId: 's', query: 'defense' })
+  assert.deepEqual(searchSessions.parameters[0].codec.create().parse({ query: 'defense', limit: 10 }), { query: 'defense', limit: 10 })
+  assert.deepEqual(searchSessions.parameters[0].codec.create().parse({ query: 'defense', scope: 'project', sessionId: 's' }), { query: 'defense', scope: 'project', sessionId: 's' })
+  assert.deepEqual(searchSessions.parameters[0].codec.create().parse({ query: 'defense', scope: 'all' }), { query: 'defense', scope: 'all' })
+  assert.throws(() => searchSessions.parameters[0].codec.create().parse({ query: ' ' }), TypeError)
+  assert.throws(() => searchSessions.parameters[0].codec.create().parse({ query: 'defense', scope: 'project' }), TypeError)
+  assert.throws(() => searchSessions.parameters[0].codec.create().parse({ query: 'defense', scope: 'project', sessionId: '' }), TypeError)
+  assert.throws(() => searchSessions.parameters[0].codec.create().parse({ query: 'defense', scope: 'all', sessionId: 's' }), TypeError)
+  assert.throws(() => searchSessions.parameters[0].codec.create().parse({ query: 'defense', sessionId: 's' }), TypeError)
+  assert.throws(() => searchSessions.parameters[0].codec.create().parse({ query: 'defense', scope: 'workspace' }), TypeError)
+  const steer = TYPERT.invocations[7]
+  assert.equal(steer.method, 'steer')
+  assert.deepEqual(steer.parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), { sessionId: 's', itemId: 'm' })
+  assert.throws(() => steer.parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm', extra: true }), TypeError)
+  const permissionGet = TYPERT.invocations[8]
+  const permissionSet = TYPERT.invocations[9]
+  assert.deepEqual([permissionGet.method, permissionSet.method], ['getDefaultPermission', 'setDefaultPermission'])
+  assert.equal(permissionGet.parameters.length, 0)
+  assert.deepEqual(permissionSet.parameters[0].codec.create().parse({ value: 'auto' }), { value: 'auto' })
+  assert.deepEqual(permissionSet.parameters[0].codec.create().parse({ value: '' }), { value: '' })
+  assert.throws(() => permissionSet.parameters[0].codec.create().parse({ value: 1 }), TypeError)
+  assert.throws(() => permissionSet.parameters[0].codec.create().parse({ value: 'auto', extra: true }), TypeError)
+})
+
+test('the Client factory mounts the matching Remote and replaces the queue dock', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js')
+  assert.equal(entry.id, 'dsh-queue-reorder')
+  const react = new Proxy({ createElement() { return null } }, {
+    get(target, property) { return property in target ? target[property] : () => {} },
+  })
+  const plugin = entry.factory(name => {
+    assert.equal(name, 'react')
+    return react
+  })
+  assert.deepEqual(plugin.inject, ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation'])
+
+  let mounted
+  let editedRequest
+  let savedMacroRequest
+  let deletedMacroRequest
+  let savedPermissionRequest
+  let searchRequest
+  let searchSignal
+  const loadedThrough = []
+  let steeredRequest
+  let localeRegistration
+  const slotInjections = []
+  const slotRegistrations = []
+  const sentTexts = []
+  const openedSessions = []
+  let dictionaryDisposer
+  const conversation = {
+    updateQueue: async () => {},
+    send: async (text) => { sentTexts.push(text) },
+    input: {
+      for() { return { notify() {} } },
+      requestDraftInitialization() { return 'applied' },
+    },
+  }
+  const ctx = {
+    get(name) {
+      if (name === 'remote.queueReorder') return ctx.remote.queueReorder
+      if (name === 'shortcuts') {
+        return {
+          describeBinding(binding) {
+            return { conflicts: binding.modifiers.includes('shift') ? ['session.fork'] : [] }
+          },
+        }
+      }
+      if (name === 'uiWorkspace') return { openSession(id) { openedSessions.push(id) } }
+      return undefined
+    },
+    remote: {
+      async $mount(contribution) {
+        mounted = contribution
+        return async () => {}
+      },
+    },
+    locale: {
+      register(namespace, dicts) {
+        localeRegistration = { namespace, dicts }
+        return () => {}
+      },
+    },
+    effect(callback, label) {
+      assert.equal(label, 'queue-reorder: dictionaries')
+      dictionaryDisposer = callback()
+    },
+    slots: {
+      inject(slotName, callback) {
+        const injection = { slotName, disposer: callback() }
+        slotInjections.push(injection)
+        return injection.disposer
+      },
+      register(options, component) {
+        slotRegistrations.push({ options, component })
+        return () => {}
+      },
+    },
+    sessions: {
+      scope() {
+        return {
+          get() {
+            return conversation
+          },
+        }
+      },
+      binding() { return { session: { loadThrough: async (seq) => { loadedThrough.push(seq) } } } },
+    },
+    uiConversation: { imageUrl: async () => 'blob:image' },
+  }
+  ctx.remote.queueReorder = {
+    move: async () => ({ ok: true, value: { accepted: true, index: 0 } }),
+    edit: async (request) => {
+      editedRequest = request
+      return { ok: true, value: { accepted: true } }
+    },
+    listMacros: async () => ({ ok: true, value: { items: [{ id: 'macro-1', name: 'M', text: 'hello' }] } }),
+    saveMacro: async (request) => {
+      savedMacroRequest = request
+      return { ok: true, value: { item: { id: request.id ?? 'macro-2', name: request.name, text: request.text }, items: [] } }
+    },
+    deleteMacro: async (request) => {
+      deletedMacroRequest = request
+      return { ok: true, value: { items: [] } }
+    },
+    searchSessions: async (request, signal) => {
+      searchRequest = request
+      searchSignal = signal
+      return { ok: true, value: { items: [{ sessionId: 's2', seq: 3, snippet: 'snippet', cwd: 'D:\\x', live: true }], hasMore: false } }
+    },
+    searchInSession: async () => ({ ok: true, value: { items: [], hasMore: false } }),
+    getDefaultPermission: async () => ({
+      ok: true,
+      value: {
+        value: 'auto',
+        options: [{ value: 'workspace-write', name: 'workspace-write' }, { value: 'auto', name: 'auto' }],
+        nativeDefault: 'workspace-write',
+        available: true,
+      },
+    }),
+    setDefaultPermission: async (request) => {
+      savedPermissionRequest = request
+      return {
+        ok: true,
+        value: {
+          value: request.value,
+          options: [{ value: 'workspace-write', name: 'workspace-write' }, { value: 'auto', name: 'auto' }],
+          nativeDefault: 'workspace-write',
+          available: true,
+        },
+      }
+    },
+    steer: async (request) => {
+      steeredRequest = request
+      return { ok: true, value: { accepted: true } }
+    },
+  }
+  await plugin.apply(ctx)
+  assert.equal(mounted.package, 'dsh-queue-reorder')
+  assert.equal(mounted.descriptors.length, 10)
+  assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), ['move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer', 'getDefaultPermission', 'setDefaultPermission'])
+  assert.equal(mounted.descriptors[0].service, 'queueReorder')
+  assert.equal(mounted.descriptors[0].method, 'move')
+  assert.equal(mounted.descriptors[0].parameters[0].codec.mode, 'strict')
+  assert.equal(mounted.descriptors[0].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[0].parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm', toIndex: 0 }), { sessionId: 's', itemId: 'm', toIndex: 0 })
+  assert.equal(mounted.descriptors[1].method, 'edit')
+  assert.equal(mounted.descriptors[1].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[1].parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm', text: 'new' }), { sessionId: 's', itemId: 'm', text: 'new' })
+  assert.deepEqual(mounted.descriptors[3].parameters[0].codec.create().parse({ name: 'N', text: 'T' }), { name: 'N', text: 'T' })
+  assert.deepEqual(mounted.descriptors[4].parameters[0].codec.create().parse({ id: 'macro-1' }), { id: 'macro-1' })
+  assert.deepEqual(mounted.descriptors[5].parameters[0].codec.create().parse({ sessionId: 's', query: 'defense' }), { sessionId: 's', query: 'defense' })
+  assert.deepEqual(mounted.descriptors[6].parameters[0].codec.create().parse({ query: 'defense' }), { query: 'defense' })
+  assert.deepEqual(mounted.descriptors[6].parameters[0].codec.create().parse({ query: 'defense', scope: 'project', sessionId: 's' }), { query: 'defense', scope: 'project', sessionId: 's' })
+  assert.throws(() => mounted.descriptors[6].parameters[0].codec.create().parse({ query: 'defense', scope: 'project' }), TypeError)
+  assert.throws(() => mounted.descriptors[6].parameters[0].codec.create().parse({ query: 'defense', scope: 'all', sessionId: 's' }), TypeError)
+  assert.deepEqual(mounted.descriptors[7].parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), { sessionId: 's', itemId: 'm' })
+  assert.equal(mounted.descriptors[8].parameters.length, 0)
+  assert.deepEqual(mounted.descriptors[9].parameters[0].codec.create().parse({ value: 'auto' }), { value: 'auto' })
+  assert.throws(() => mounted.descriptors[9].parameters[0].codec.create().parse({ value: 'auto', extra: true }), TypeError)
+  assert.equal(localeRegistration.namespace, 'queueReorder')
+  assert.equal(typeof localeRegistration.dicts.zh['queue.dragHint'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['queue.dragHint'], 'string')
+  assert.equal(typeof localeRegistration.dicts.zh['permissions.title'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['permissions.title'], 'string')
+  assert.ok(dictionaryDisposer)
+  assert.deepEqual(slotInjections.map(injection => injection.slotName), ['settings.general.group.display.item', 'plugins.bundle.config', 'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left'])
+  const permissionRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-default-permission')
+  const bundleConfigRegistration = slotRegistrations.find(entry => entry.options.name === 'plugins.bundle.config')
+  const queueRegistration = slotRegistrations.find(entry => entry.options.id === 'queue')
+  const macroRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.input.left')
+  const searchRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search')
+  const triggerRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search-trigger')
+  assert.ok(permissionRegistration)
+  assert.ok(bundleConfigRegistration)
+  assert.ok(queueRegistration)
+  assert.ok(macroRegistration)
+  assert.ok(searchRegistration)
+  assert.ok(triggerRegistration)
+  assert.equal(permissionRegistration.options.name, 'settings.general.group.display.item')
+  assert.equal(permissionRegistration.options.order, 1)
+  assert.equal(permissionRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof permissionRegistration.component, 'function')
+  assert.equal(bundleConfigRegistration.options.key, 'dsh-queue-reorder')
+  assert.equal(bundleConfigRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof bundleConfigRegistration.component, 'function')
+  const permissionInjected = permissionRegistration.options.inject()
+  assert.equal((await permissionInjected.loadDefaultPermission()).value, 'auto')
+  assert.equal((await permissionInjected.saveDefaultPermission('auto')).value, 'auto')
+  assert.deepEqual(savedPermissionRequest, { value: 'auto' })
+  assert.equal(queueRegistration.options.id, 'queue')
+  assert.equal(queueRegistration.options.order, 20)
+  assert.equal(queueRegistration.options.priority, -1)
+  assert.equal(queueRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof queueRegistration.component, 'function')
+  assert.equal(typeof queueRegistration.options.inject, 'function')
+  assert.equal(macroRegistration.options.id, 'queue-reorder-macros')
+  assert.equal(typeof macroRegistration.component, 'function')
+  assert.equal(searchRegistration.options.name, 'conversation.input.dock')
+  assert.equal(searchRegistration.options.order, 21)
+  assert.equal(typeof searchRegistration.component, 'function')
+  assert.equal(triggerRegistration.options.name, 'conversation.input.left')
+  assert.equal(triggerRegistration.options.order, 79)
+  assert.equal(typeof triggerRegistration.component, 'function')
+  const injected = queueRegistration.options.inject('session-1')
+  assert.equal(typeof injected.editQueueItem, 'function')
+  assert.equal(typeof injected.moveQueueItem, 'function')
+  assert.equal(typeof injected.steerQueueItem, 'function')
+  await injected.editQueueItem('message-1', 'new text')
+  assert.deepEqual(editedRequest, { sessionId: 'session-1', itemId: 'message-1', text: 'new text' })
+  await injected.steerQueueItem('message-1')
+  assert.deepEqual(steeredRequest, { sessionId: 'session-1', itemId: 'message-1' })
+  const macroInjected = macroRegistration.options.inject('session-1')
+  assert.deepEqual(await macroInjected.listMacros(), [{ id: 'macro-1', name: 'M', text: 'hello' }])
+  assert.deepEqual(await macroInjected.saveMacro({ name: 'N', text: 'T' }), { item: { id: 'macro-2', name: 'N', text: 'T' }, items: [] })
+  assert.deepEqual(savedMacroRequest, { name: 'N', text: 'T' })
+  await macroInjected.deleteMacro('macro-1')
+  assert.deepEqual(deletedMacroRequest, { id: 'macro-1' })
+  await macroInjected.sendText('hello')
+  assert.deepEqual(sentTexts, ['hello'])
+  const searchInjected = searchRegistration.options.inject('session-1')
+  assert.deepEqual(searchInjected.shortcutFlags, { currentFree: true, allShiftFree: false })
+  const controller = new AbortController()
+  const searchResult = await searchInjected.searchSessions({ query: 'hello' }, controller.signal)
+  assert.deepEqual(searchRequest, { query: 'hello' })
+  assert.equal(searchSignal, controller.signal)
+  assert.deepEqual(searchResult, { items: [{ sessionId: 's2', seq: 3, snippet: 'snippet', cwd: 'D:\\x', live: true }], hasMore: false })
+  const projectSearchResult = await searchInjected.searchSessions({ query: 'hello', scope: 'project', sessionId: 'session-1' }, controller.signal)
+  assert.deepEqual(searchRequest, { query: 'hello', scope: 'project', sessionId: 'session-1' })
+  assert.deepEqual(projectSearchResult, searchResult)
+  searchInjected.openSession('session-2')
+  assert.deepEqual(openedSessions, ['session-2'])
+  await searchInjected.loadThrough(42)
+  assert.deepEqual(loadedThrough, [42])
+})

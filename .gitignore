@@ -1,0 +1,18 @@
+# Local package caches and transient test environments
+node_modules/
+.pnpm-store/
+.test-artifacts/
+.test-assets/
+.testhome*/
+.test-*/
+
+# Recovery data, logs, and third-party reference checkouts
+artifacts/
+backups/
+references/
+scripts/recovery/
+
+# Captured session/test logs
+test/*.txt
+*.log
+*.err

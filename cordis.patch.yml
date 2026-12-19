@@ -1,0 +1,8 @@
+- insert:
+    - id: queue-reorder
+      name: dsh-queue-reorder
+- id: session-query-sqlite
+  name: '@deepseek-ai/dsh-session-query-sqlite'
+  config:
+    path: !!js dshHomePath('better-tools', 'session-search.sqlite')
+    openAt: first-search
