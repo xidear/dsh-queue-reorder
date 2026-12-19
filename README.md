@@ -1,6 +1,6 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、保留图片/文件的文字编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
+DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
 
 开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
@@ -40,11 +40,11 @@ DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提�
 
 ## 2. 编辑带图片或文件的排队消息
 
-1. 在排队消息上点击编辑按钮。带有图片或文件的消息同样可以编辑，按钮提示为“编辑文字（保留图片与文件）”。
-2. 修改文字说明；图片和文件会继续显示在编辑框旁边。纯文字消息仍不能保存为空白。
-3. 按 `Enter` 保存，`Shift+Enter` 换行，`Escape` 取消。保存后原消息的 ID、来源、图片和文件块保持不变；也可以清空文字，只留下图片或文件。
+1. 在排队消息上点击编辑按钮。带图片或文件的消息（按钮提示为“回到输入框编辑（保留已输入内容）”）会把文案和全部图片/文件一起放回主输入框，并把该消息移出队列；可以像平时发消息一样在主输入框里改文字、增删图片/文件后重新发送。纯文字消息仍在队列行内原地编辑，按 `Enter` 保存、`Shift+Enter` 换行、`Escape` 取消。
+2. **输入框已有内容不会丢失**：不会覆盖现有草稿。排队消息的文字追加到已有文字之后，图片/文件追加到已有附件之后；输入框原有文字、引用、图片和文件都会保留。
+3. 图片由 Client 通过 DSH 原生 `session.readAttachment` 读回，文件由 Host 的 `queueReorder/readFileAttachment` 读回，再交给输入框的附件栏重新生成可预览、可发送的草稿附件。恢复成功后才会从队列移除原项；输入框正在发送或恢复失败时给出提示，原队列项不动。
 
-编辑通过 Host 的 `queueReorder/edit` 方法完成：替换文本块并保留所有非文本块（图片、文件）及其顺序。
+纯文字消息继续通过 Host 的 `queueReorder/edit` 原地替换文本；带附件消息现在走完整的主输入框编辑流程，发出的消息类型和附件仍由 DSH 原生发送逻辑决定。
 
 ## 3. 会话内容搜索
 
@@ -151,7 +151,7 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 node --test test/*.test.mjs
 ```
 
-测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
+测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、带附件消息读回为草稿附件并追加到已有输入框草稿、`readFileAttachment` 流式读取、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 验证图片/文件消息回到输入框编辑及已有草稿保留，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
 
 当前单元测试 45 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 

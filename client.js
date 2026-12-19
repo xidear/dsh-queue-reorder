@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
       'queue.editFailed': '编辑失败：这条消息可能已经开始发送。',
       'queue.removeFailed': '删除失败：这条消息可能已经开始发送。',
       'queue.steerFailed': '插话发送失败，请重试。',
-      'queue.edit.attachmentsHint': '编辑图片、文件和文字（回到输入框）',
+      'queue.edit.attachmentsHint': '编辑文字（保留图片与文件）',
       'queue.edit.attachmentsPlaceholder': '输入说明文字，图片与文件会保留',
       'queue.edit.composerHint': '回到输入框编辑（保留已输入内容）',
       'queue.edit.composerFailed': '回到输入框编辑失败：请重试；输入框已有内容不会丢失。',
@@ -254,7 +254,7 @@ window.__ModuleLoader__.load({
       'queue.editFailed': 'Edit failed: this message may have already started sending.',
       'queue.removeFailed': 'Removal failed: this message may have already started sending.',
       'queue.steerFailed': 'Steering failed. Try again.',
-      'queue.edit.attachmentsHint': 'Edit images, files, and text in the composer',
+      'queue.edit.attachmentsHint': 'Edit text (keeps images and files)',
       'queue.edit.attachmentsPlaceholder': 'Add message text; images and files are kept',
       'queue.edit.composerHint': 'Edit in the composer (keeps your current draft)',
       'queue.edit.composerFailed': 'Could not move this message into the composer. Try again; your current draft is preserved.',
@@ -1743,7 +1743,7 @@ window.__ModuleLoader__.load({
     }
 
     function QueueReorderDock({
-      input: composer, submitFirstQueueItem, isSubmitFirstEnabled, useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, prepareQueueDraft, moveQueueItem, editQueueItem, steerQueueItem, renderFactorySlot, t,
+      input: composer, submitFirstQueueItem, isSubmitFirstEnabled, useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, addAttachmentsToDraft, focusComposer, prepareQueueDraft, moveQueueItem, editQueueItem, steerQueueItem, renderFactorySlot, t,
     }) {
       const inbox = useProjection('inbox')
       const pendingSubmissions = useSession(s => s.pendingSubmissions)
@@ -1900,14 +1900,14 @@ window.__ModuleLoader__.load({
         try {
           prepared = await prepareQueueDraft(row.content)
           if (prepared.ids.length > 0) {
-            if (!composer.addAttachments(prepared.ids)) throw new Error('the composer refused the restored attachments')
+            if (!addAttachmentsToDraft(prepared.ids)) throw new Error('the composer refused the restored attachments')
             attached = true
           }
           if (prepared.text !== '' && !appendToDraft(prepared.text)) {
             throw new Error('the composer refused the restored text')
           }
           await updateQueue(row.id, { kind: 'remove' })
-          composer.focus?.()
+          focusComposer()
           setAnnouncement(t('queue.edit.composerDone'))
         } catch (error) {
           console.warn('dsh-queue-reorder: moving queued message to composer failed', error)
@@ -1916,7 +1916,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(current => current === row.id ? null : current)
         }
-      }, [appendToDraft, composer, notify, prepareQueueDraft, t, updateQueue])
+      }, [addAttachmentsToDraft, appendToDraft, composer, focusComposer, notify, prepareQueueDraft, t, updateQueue])
 
       const steerItem = useCallback(async (itemId) => {
         setBusy(itemId)
@@ -4116,6 +4116,8 @@ window.__ModuleLoader__.load({
                 return binding !== undefined
                   && conversation.input.requestDraftInitialization(binding, { prompt: text, whenDraftExists: 'append' }) === 'applied'
               },
+              addAttachmentsToDraft: ids => conversation.input.for(actx).addAttachments(ids),
+              focusComposer: () => { conversation.input.for(actx).focus() },
               prepareQueueDraft: async (content) => {
                 const binding = ctx.sessions.binding(sessionId)
                 if (binding === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no binding`)

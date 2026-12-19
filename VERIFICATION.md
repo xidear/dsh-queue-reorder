@@ -1,6 +1,6 @@
 # 验证记录
 
-最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首，修复空闲旧队列下输入并提交新消息却先发送旧队首的问题，以及审批增强（人话标题、结构化审阅卡、AI 读代码解读、只读插件列表自动放行）。`node test/plugin.test.mjs` **45 / 45 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了正常输入提交（Stop 后空闲与完整重启后两种场景）、连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡（插件列表、PowerShell 升权、说谎的脚本注释与理由、真实 ACL 脚本）和自动放行（见下文）。下面的 24 / 24、32 / 32、38 / 38、40 / 40 为各阶段历史记录。
+最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑（不覆盖现有草稿），修复空闲旧队列下输入并提交新消息却先发送旧队首的问题，以及审批增强（人话标题、结构化审阅卡、AI 读代码解读、只读插件列表自动放行）。`node test/plugin.test.mjs` **45 / 45 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了图片/文件排队消息的输入框编辑、正常输入提交（Stop 后空闲与完整重启后两种场景）、连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡和自动放行（见下文）。下面的 24 / 24、32 / 32、38 / 38、40 / 40 为各阶段历史记录。
 
 环境：Windows，DSH `0.3.0-rc.4`（安装包 `app.asar` 源码与独立 CLI）。单元测试 `node --test test/plugin.test.mjs`：**24 / 24 通过**（2026-12-19；包含正常关闭队列修复、默认权限）。
 
@@ -34,7 +34,7 @@
 - 用户反馈与复现证据（Desktop 会话 `session-34dcd320-5c9c-4d1c-9cd3-f33ceb3365f5`）：turn 4 因 `disposed` 中止后队列保留；23:06:00 用户提交“继续”，日志 seq 1669 把“继续”插入 `next-turn` 的 start 1（旧队列首仍在，且是“所有页面问题很多,你需要逐个页面核对问题…”），seq 1670 `turn/start`，seq 1671 以 start 0 领取，seq 1673 的 `user/message` 是旧队首而不是“继续”。
 - 根因：DSH 原生 `agent.followup(message)` 在空闲时会同步追加并唤醒，`kick()` 的第一次 `claim('next-turn')` 立即领取队首；当 `next-turn` 里已有旧消息时，新输入被追加到队尾，旧队首反而先进入会话。
 - 修复：`index.js` 新增 `installFollowupPriority(agent)`（在既有 agent 列表与 `agent/created` 时安装）。仅当 `agent.status === 'idle'` 且 `next-turn` 非空时，包装后的 `followup` 先用直接 durable `session.append('agent/inbox/spliced', ...)` 停放旧队列，调用原生 `followup` 让新消息优先入队并被领取，再在 `finally` 中把旧队列原样恢复到新消息之后（新消息已领取则恢复到队首）。运行中、空队列、重复 id 等走原生路径；`submitFirst` 空闲分支先停放其余项后再调用 `followup`，与包装器不冲突。
-- 单测：`node test/plugin.test.mjs` **44 / 44 通过**。新增 `followup priority makes a new idle message start before an existing queue`，覆盖空闲旧队列先领新消息并恢复旧队列、唤醒延迟时旧队列恢复在新消息之后、重复安装幂等、运行中仍追加队尾且不写 splice。
+- 单测：`node test/plugin.test.mjs` **45 / 45 通过**。新增 `followup priority makes a new idle message start before an existing queue`，覆盖空闲旧队列先领新消息并恢复旧队列、唤醒延迟时旧队列恢复在新消息之后、重复安装幂等、运行中仍追加队尾且不写 splice。
 - 真实 GUI 实测（Edge 159 + CDP，1280×800；隔离 `DSH_HOME=.testhome-followup/.dsh`、profile `followup`、端口 60381，宿主使用安装包内 DSH `0.3.0-rc.4`，未触碰 Desktop profile）：
   - Stop 后空闲（会话 `session-e5b14909-1983-4018-8be5-efc114a70199`）：运行中排队 `FUP_OLD_A`、`FUP_OLD_B`，点 Stop 后 UI 保留 `[FUP_OLD_A, FUP_OLD_B]`；在输入框输入 `FUP_NEW_C` 并普通 `Enter`，队列仍为 `[FUP_OLD_A, FUP_OLD_B]`，会话立刻运行 `FUP_NEW_C`。日志 seq 21 停放旧队列，seq 22 插入 `FUP_NEW_C`，turn 2 start 后 seq 24 只领取新消息，seq 25 恢复旧队列；`turn 2 / step 1` 的 `user/message` 是 `FUP_NEW_C`，之后 turn 3、turn 4 才依次领取 `FUP_OLD_A`、`FUP_OLD_B`。回复出现顺序为 `FUP_NEW_C_OK → FUP_OLD_A_OK → FUP_OLD_B_OK`，控制台错误 0；截图 `artifacts/followup-priority-after-submit.png`、`artifacts/followup-priority-complete.png`。
   - 完整重启后（会话 `session-eeb3dc42-ad9a-45fd-a897-bd0df9395a52`）：先排队 `RESTART_OLD_A`、`RESTART_OLD_B` 并 Stop，强制结束隔离宿主后在同一 `DSH_HOME` 重启；重新打开后展开队列仍是 `[RESTART_OLD_A, RESTART_OLD_B]`。输入 `RESTART_NEW_C` 并普通 `Enter` 后，队列仍保留两项，回复顺序为 `RESTART_NEW_C_OK → RESTART_OLD_A_OK → RESTART_OLD_B_OK`，控制台错误 0；日志 seq 23 停放旧队列，seq 24 插入新消息，turn 2 start 后 seq 26 领取新消息，seq 27 恢复旧队列，`turn 2 / step 1` 的 `user/message` 为 `RESTART_NEW_C`，turn 3、turn 4 才分别领取旧队列 A、B。截图 `artifacts/followup-restart-after-submit.png`、`artifacts/followup-restart-complete.png`。
@@ -64,12 +64,13 @@
 - 松手并 1.2 秒后保持 `[队列D, 队列C]`，界面状态区显示“已移动到第 1 条，共 2 条”；
 - 页面刷新后队列顺序由持久事件保持（此前在刷新/重启验证中，同一 message id 的队列行仍在）。
 
-### 带图片队列消息编辑
+### 带图片/文件的队列消息放回输入框编辑
 
-在运行中的会话里上传 PNG（`queue-sample.png`，110343 字节）并排队“带图队列消息…”。页面显示 1 个缩略图与 1 行文字：
-- 点击编辑：行内出现 textarea，提示“输入说明文字，图片与文件会保留”，图片缩略图仍为 1；
-- 修改文字按 Enter 保存后，预览更新为“带图队列消息（已编辑）：请记住蓝鲸和虎鲸。”，图片数仍为 1，编辑器关闭；
-- 控制台 0 error；单测覆盖 image/file 块相同引用保留、空文字只留附件、纯文字仍不可空。
+- 环境：隔离 `DSH_HOME=.testhome-headsubmit/.dsh`、profile `headsubmit`、端口 `60361` 的 DSH `0.3.0-rc.4` Web 宿主，Edge 159 + CDP，1280×900，用测试脚本 `scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 驱动。测试 profile 的默认 `deepseek-v4.1-flash` 不支持图片，因此图片场景在会话内切到支持图片的 `DeepSeek V4.1 Flash · 宾纳瑞`；文件场景使用默认模型。
+- 图片场景（会话 `session-c84b87b1-3bac-45d8-91f3-a93197a47145`）：运行中的会话里上传 PNG（`queue-reorder.png`，110343 字节）并排队文字“图片原文”，队列行显示 1 个缩略图。输入框保留未发送草稿“保留现有内容”后点击该行编辑：队列行消失，输入框文字变为“保留现有内容图片原文”并显示 1 个图片预览；编辑为“（已修改）”后按 Enter，新队列行显示“保留现有内容 图片原文（已修改）”并带 1 个缩略图。基础回合结束后，这段完整文字与 1280×720 的原图片一起出现在会话记录中；控制台 0 error。
+- 文件场景：上传 `queue-edit-sample.txt`（34 字节）并排队“文件原文”，输入框保留草稿“保留文件草稿”后点击编辑：队列行消失，输入框文字为“保留文件草稿文件原文”且文件卡片仍在；改为“（已修改）”发送后，队列行保留文字“保留文件草稿 文件原文（已修改）”和 `queue-edit-sample.txt` 文件卡片；控制台 0 error。该场景验证了 Host `queueReorder/readFileAttachment` 与 Client 草稿文件恢复链路。
+- 单测新增：`readFileAttachment` 流式读取与参数校验；`prepareQueueDraft` 用 `session.readAttachment` 恢复图片、用 `readFileAttachment` 恢复文件，并交回 `createDrafts`/`releaseDraftAttachments`；`appendToDraft` 以 `whenDraftExists: 'append'` 追加；`canEditQueueInComposer` 仅对全部非文本块都能恢复的消息走输入框编辑。保留的纯文字内联编辑仍通过 `queueReorder/edit`，单测继续覆盖 image/file 块保留与非空校验。
+- 截图：`artifacts/edit-before-click.png`（输入框已有草稿 + 带图队列行）、`artifacts/edit-composer-restored.png`（图片和两段文字回到输入框）、`artifacts/edit-after-send.png`（修改后重新进入队列）、`artifacts/file-edit-composer-restored.png`、`artifacts/file-edit-after-send.png`；结构化证据在 `artifacts/edit-composer-ui.json`、`artifacts/file-edit-ui.json`。
 
 ### 当前会话 / 全部会话搜索
 
@@ -162,6 +163,17 @@
 - 证据：`D:\works\ymy` 会话 `session-8b64a31f-d474-4491-8527-c38350824117` 日志 seq270 `agent/inbox/spliced {target:"next-turn"}` 插入“你看master 是什么证书...”；turn 2 仍在 step 2，seq284（step 3 的 runtime-context）已经出现 `Additions made while working ... - 你看master...`，而 turn 2 直到 seq683 才结束。说明是目标守卫在 inserted 时立即更新并通过 `systemPrompt.context` 注入，不是消息被领取。
 - 修复：`createObjectiveGuard` 在 `agent/inbox/inserted` 只记录该消息插入时的 agent 状态（`pending`），在 `agent/inbox/claimed` 才真正更新目标/约束并 persist。分类仍使用插入时的 running 判定（空闲→start；运行中→supplement/redirect），所以排队消息只有被插话发送或回合结束被领取后才出现在之后的 runtime context。`seedAgent` 登记已在 inbox 中的 user 消息，等 claim 时同样处理。
 - 单测 `apply keeps queued inbox text out of the objective context until it is claimed`、`objective guard waits for claim, preserves supplements, accepts explicit redirects, and persists`、`objective guard seeds pending inbox entries but still waits for their claim` 覆盖：insert 后 contextFor 不含新消息，claim 后才含；同一 id 只算一次；seed 的 pending 不提前生效。
+
+### 2026-12-20 全功能隔离复测（未触碰正在使用的 Desktop）
+
+- 环境：从 `.testhome-headsubmit/.dsh` 复制出的独立 `DSH_HOME=.testhome-all/.dsh`、profile `all`、端口 `60391`，宿主使用安装包内 DSH `0.3.0-rc.4` CLI（`ELECTRON_RUN_AS_NODE=1`）；浏览器为独立 Edge 159 headless（CDP 端口 `9225`，用户目录 `artifacts/edge-all`）。全程未使用 Desktop 的 57342 宿主或 `plugin_manager` 热重载。
+- 单测基线：`node test/plugin.test.mjs` **45 / 45 通过**（含 `submitFirst`、队列 steer/aborted 提升、目标守卫规则与持久化、破甲提示、宏持久化、disposed inbox 保留、图片/文件草稿恢复等；其中 `steer promotes a parked item to the next claim front after an aborted turn` 覆盖 Stop 后插话时被点项被提升到队首而非带出旧队首）。
+- 带图片队列编辑：会话 `session-0dba42e6-0276-490e-9aba-7a3479c315b0`。运行中上传 `queue-reorder.png` 并排队“图片原文”，输入框先保留草稿“保留现有内容”；点击队列行的编辑按钮后，队列行消失、输入框显示“保留现有内容图片原文”和 1 个图片预览；追加“（已修改）”并发送后，新队列行带 1 个缩略图且文字为“保留现有内容 图片原文（已修改）”；基础回合结束后会话中同时保留草稿文字、修改后文字和 1280×720 图片。控制台 error 0，网络 `/api/session/updateQueue` 200。证据 `artifacts/edit-composer-ui.json`。
+- 搜索：新建两个同项目会话（`session-8bf1ec1f-a28e-489c-b8dd-42acb4ba23e8` 与 `session-7e8977c5-640d-46e6-acd2-ce1071519c98`），分别含独立词元 `qrsrch alpha` / `qrsrch beta`。第二次会话中按 `Ctrl+F` 默认“当前会话”只命中 beta；切换“当前项目”“全部会话”均命中两个会话；点击 alpha 结果后自动切到 alpha 会话并出现 `data-queue-reorder-search-highlight`。弹窗提示 `Ctrl/⌘ Shift F` 已被 DSH 原生“分叉会话”占用；按 `Ctrl+Alt+Shift+F` 直接打开“全部会话”并输入 `qrsrch` 命中两个会话。控制台 error 0。证据 `artifacts/search-ui-all.json`、`artifacts/search-shortcut-all.json`。
+- 流程宏：UI 新建宏（名称含时间戳、正文 `宏测试指令 qrmacro：请只回复 MACRO_UI_OK。`）保存后 `better-tools/macros.json` 存在对应 id/name/text；点击卡片“发送”后弹窗关闭，会话出现指令并收到 `MACRO_UI_OK`，控制台 error 0。证据 `artifacts/macro-ui.json`。
+- 目标守卫：会话 `session-75bec623-da36-48e7-ad30-94eaa721be63` 先记录基础目标；运行中排队“另外补充：请记住蓝鲸。”后、claim 前 `objectives.json` 的 constraints 仍为空（未提前读取）；点击该队列行“插话发送”并 claim 后，constraints 增加该补充，`objective` 仍保留原“守卫测试 BASE”，`decision` 为 `supplement`。显式“改成/换成…”转向由单测 `objective guard waits for claim, preserves supplements, accepts explicit redirects, and persists` 覆盖。证据 `artifacts/objective-guard-ui.json`。
+- 防御级破甲：真实会话日志（如 `session-6e378674-bdef-45ba-8515-32e9c85bd415`、`session-75bec623-da36-48e7-ad30-94eaa721be63`）的 `system/message` 中均包含 `Defense-minded security phrasing` 及其防御讨论/权限边界说明；单测同时断言该 section 注入。
+- 重启保留：在 `session-119a8be9-33b7-4c4d-bf7f-0a0a9a6bf0a5` 中运行 `Start-Sleep -Seconds 60` 时排队 `QPRESTART_甲：请记住白桦。`、`QPRESTART_乙：请记住银杏。`；停止隔离宿主后重新启动同一 `DSH_HOME`/端口，打开页面并展开队列，两行原文仍在且顺序不变，控制台 error 0。证据 `artifacts/restart-persist-setup.json`、`artifacts/restart-persist-inspect.json`、`artifacts/restart-persist-reopened.png`；正常 Ctrl+C/disposed 队列保留的单元与历史隔离验证继续通过。
 
 ## 尚有限制 / 未在 Desktop 进程中实测
 

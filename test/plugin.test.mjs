@@ -1989,6 +1989,16 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const createdDraftFiles = []
   const draftUploadFlags = []
   const releasedDrafts = []
+  const addedDraftIds = []
+  let focusCalls = 0
+  const sessionInput = {
+    notify() {},
+    addAttachments(ids) {
+      addedDraftIds.push(ids)
+      return true
+    },
+    focus() { focusCalls += 1 },
+  }
   let dictionaryDisposer
   const conversation = {
     updateQueue: async () => {},
@@ -2000,7 +2010,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     },
     releaseDraftAttachments(drafts) { releasedDrafts.push(drafts) },
     input: {
-      for() { return { notify() {} } },
+      for() { return sessionInput },
       requestDraftInitialization(_binding, request) {
         draftInitializationRequest = request
         return 'applied'
@@ -2362,6 +2372,12 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(typeof injected.submitFirstQueueItem, 'function')
   assert.equal(typeof injected.isSubmitFirstEnabled, 'function')
   assert.equal(injected.isSubmitFirstEnabled(), true)
+  assert.equal(typeof injected.addAttachmentsToDraft, 'function')
+  assert.equal(typeof injected.focusComposer, 'function')
+  assert.equal(injected.addAttachmentsToDraft(['draft-1']), true)
+  assert.deepEqual(addedDraftIds, [['draft-1']])
+  injected.focusComposer()
+  assert.equal(focusCalls, 1)
   await injected.editQueueItem('message-1', 'new text')
   assert.deepEqual(editedRequest, { sessionId: 'session-1', itemId: 'message-1', text: 'new text' })
   await injected.steerQueueItem('message-1')
