@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  apply, approvalActionLabel, approvalEscalationTitle, approvalModeLabel, classifyFollowUp, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installInboxPreservation, loadApprovalReviewSettings, parseSandboxEscalation,
+  apply, approvalActionLabel, approvalEscalationTitle, approvalModeLabel, classifyFollowUp, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, loadApprovalReviewSettings, parseSandboxEscalation,
 } from '../index.js'
 import {
   APPROVAL_REVIEW_GET_DESCRIPTOR,
@@ -709,6 +709,64 @@ test('inbox preservation keeps disposed queue while leaving user Stop clearing u
     [{ kind: 'disposed' }, { keepInbox: true }],
     [{ kind: 'user' }, { keepInbox: false }],
   ])
+})
+
+test('followup priority makes a new idle message start before an existing queue', () => {
+  const queue = ['a', 'b'].map(message)
+  const newMessage = message('new')
+  const events = []
+  const claimed = []
+  let shouldClaim = true
+  const agent = {
+    status: 'idle',
+    inbox: {
+      get nextTurn() { return queue },
+      get nextStep() { return [] },
+    },
+    followup(input) {
+      queue.push(input)
+      if (shouldClaim) claimed.push(...queue.splice(0, 1))
+    },
+    session: {
+      append(type, data) {
+        events.push({ type, data })
+        const next = queue.slice()
+        next.splice(data.start, data.removedCount ?? 0, ...data.inserted)
+        queue.splice(0, queue.length, ...next)
+      },
+    },
+  }
+
+  assert.equal(installFollowupPriority(agent), true)
+  assert.equal(installFollowupPriority(agent), false)
+  agent.followup(newMessage)
+  assert.deepEqual(claimed.map(item => item.id), ['new'])
+  assert.deepEqual(queue.map(item => item.id), ['a', 'b'])
+  assert.equal(events.length, 2)
+  assert.deepEqual(events[0], {
+    type: 'agent/inbox/spliced',
+    data: { target: 'next-turn', start: 0, removedCount: 2, inserted: [], outcome: 'canceled' },
+  })
+  assert.deepEqual(events[1].data, {
+    target: 'next-turn', start: 0, removedCount: 0, inserted: [message('a'), message('b')].map(item => ({ ...item, content: item.content })), outcome: 'canceled',
+  })
+
+  // If the wake is latched (for example during maintenance), the new message
+  // remains at the head and the old queue is restored behind it.
+  shouldClaim = false
+  events.length = 0
+  const deferred = message('deferred')
+  agent.followup(deferred)
+  assert.deepEqual(queue.map(item => item.id), ['deferred', 'a', 'b'])
+  assert.equal(events[1].data.start, 1)
+
+  // Running agents still append to the tail, and an empty idle queue needs no splice.
+  events.length = 0
+  agent.status = 'running'
+  const running = message('running')
+  agent.followup(running)
+  assert.deepEqual(queue.map(item => item.id), ['deferred', 'a', 'b', 'running'])
+  assert.equal(events.length, 0)
 })
 
 test('macros persist to disk and can be created, updated, reloaded, and deleted', async (t) => {

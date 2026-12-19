@@ -119,14 +119,15 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 
 1. **人话标题**：Host 在 `approval/request` 上以前置监听补全 `displayReason`。沙箱升权请求的标题变为“允许这次「列出已安装的插件」使用完全访问权限？”；会按 `plugin_manager` 的实际 action、`bash`/`pwsh`、文件读写等工具生成中英文标题。传给模型和审计日志的原始 `reason` 不变；非沙箱升权（如 Auto review 的 `ask`）不接管。
 2. **结构化审阅卡**：Client 以 `priority: -1` 注册 `conversation.approval.detail`，覆盖原生只显示 shell 命令的详情。卡片现在包括：
-   - 风险徽标与标签：低风险 / 需留意 / 高风险 / 请核对，只读，及本次申请的权限（完全访问 / 工作区写入等）；
+   - 风险徽标与标签：低风险 / 需留意 / 高风险 / 请核对，“操作只读”，以及“本次授权：完全访问 / 工作区写入 …”；
    - “这次要做什么”：按 `plugin_manager` 的 action、`bash`/`pwsh` 命令、`write`/`edit`/`apply_patch`、`terminal_send` 等把参数翻成动作与影响；
    - “实际内容”：命令原文、补丁或要输入终端的文字；
    - “这次放行什么”：明确只影响本次调用、可以读写工作区外文件（完全访问时），不改变当前会话权限模式；并说明拒绝的后果；
    - “技术详情”：可展开查看工具名、原始 JSON 参数和工具给出的理由。`<summary>` 声明为按钮，按 `Enter` 只会展开详情而不会误触原生“允许”快捷键。
    - 风险是根据动作类型与命令关键词给出的提示，不代替你的判断，也不会自动决定（自动放行见下条）。
 3. **只读插件列表自动放行一次**：`plugin_manager` 的 `list_plugins`、`list_bundles`、`list_version_exemptions` 只读动作如果是在走沙箱升权审批（`reason` 为 `escalate sandbox to ...`），且对应 `tool/call` 也是 `plugin_manager`，Host 前置监听直接返回 `allowed-once`，不再弹无意义的卡片。仍然经过 `ctx.approval.request`：日志照旧写 `approval/asked` + `approval/decided`（`allowed-once`），`approval` 策略 `never` 仍先于监听器拒绝。Auto review 的 `ask` 不匹配 `escalate sandbox to`，因此不被自动放行。
-   - 关闭方法：在 `$DSH_HOME/better-tools/approval-review.json` 写入 `{"autoAllowReadOnly": false}`。每次审批时读取，改后立即生效、无需重启；文件不存在或格式错误时默认开启。关闭后只读列表仍会显示上面的增强审阅卡。
+   - 开关：打开 **设置 → 通用 → 会话偏好 → 只读插件列表自动放行**（或 **插件 → DSH 增强** 详情页）即可看到当前有效状态并切换；默认开启。关闭后只读列表仍会显示上面的增强审阅卡。
+   - 也可以直接改 `$DSH_HOME/better-tools/approval-review.json`：`{"autoAllowReadOnly": false}` 关闭。每次审批时读取，改后立即生效、无需重启。文件不存在时默认开启；文件存在但内容损坏或字段不是布尔值时**保守关闭**（不自动放行，下一次审批直接显示审阅卡）。
 4. **保留原生回答语义**：不替换 `conversation.approval.card` Factory，保留原来的“拒绝 / 允许一次”、`Enter` 允许、`Esc` 拒绝、一次性授权、按钮禁用与竞态处理（仍由原生 UI 拥有）；插件只渲染详情，不参与作答。
 
 ## 兼容性
@@ -139,9 +140,9 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 node --test test/*.test.mjs
 ```
 
-测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-approval-ui.mjs` 通过真实 Web 页面验证审批卡与自动放行。
+测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-approval-ui.mjs` 验证审批卡与自动放行。
 
-当前单元测试 38 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 40 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 

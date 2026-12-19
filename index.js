@@ -1095,6 +1095,7 @@ export function createQueueReorderService(ctx, options = {}) {
 }
 
 const inboxPreservedAgents = new WeakSet()
+const followupPrioritizedAgents = new WeakSet()
 
 export function installInboxPreservation(agent) {
   if (agent === null || typeof agent !== 'object' || inboxPreservedAgents.has(agent)) return false
@@ -1111,6 +1112,42 @@ export function installInboxPreservation(agent) {
     return original.call(agent, cause, options)
   }
   inboxPreservedAgents.add(agent)
+  return true
+}
+
+/**
+ * Make a newly typed follow-up start the next turn when an idle agent still has
+ * queued input. Native followup() appends and wakes synchronously, so its first
+ * claim would otherwise take the old queue head instead of the new message.
+ * Park the old rows with direct durable splices, let followup run, then restore
+ * them behind the new message (or at the front if it was already claimed).
+ */
+export function installFollowupPriority(agent) {
+  if (agent === null || typeof agent !== 'object' || followupPrioritizedAgents.has(agent)) return false
+  const original = agent.followup
+  if (typeof original !== 'function') return false
+  agent.followup = function followupBeforePendingQueue(message) {
+    const inbox = agent.inbox
+    const queue = inbox?.nextTurn
+    if (agent.status !== 'idle' || !Array.isArray(queue) || queue.length === 0
+      || queue.some(candidate => candidate.id === message?.id)) {
+      return original.call(agent, message)
+    }
+    const pending = queue.slice()
+    agent.session.append('agent/inbox/spliced', {
+      target: 'next-turn', start: 0, removedCount: pending.length, inserted: [], outcome: 'canceled',
+    })
+    try {
+      return original.call(agent, message)
+    } finally {
+      const current = agent.inbox.nextTurn
+      const position = current.findIndex(candidate => candidate.id === message?.id)
+      agent.session.append('agent/inbox/spliced', {
+        target: 'next-turn', start: position === -1 ? 0 : position + 1, removedCount: 0, inserted: pending, outcome: 'canceled',
+      })
+    }
+  }
+  followupPrioritizedAgents.add(agent)
   return true
 }
 
@@ -1296,6 +1333,7 @@ export function apply(ctx) {
     for (const agent of agents.list()) {
       objectiveGuard.seedAgent(agent)
       installInboxPreservation(agent)
+      installFollowupPriority(agent)
       Promise.resolve(service.applyWorkspaceDefaultModel(agent)).catch((error) => {
         const message = `queue-reorder: could not apply workspace default model to session "${agent.id}": ${error instanceof Error ? error.message : String(error)}`
         if (ctx.logger !== undefined && typeof ctx.logger.warn === 'function') ctx.logger.warn(message)
@@ -1312,6 +1350,7 @@ export function apply(ctx) {
   ctx.on('agent/created', async ({ agent }) => {
     objectiveGuard.seedAgent(agent)
     installInboxPreservation(agent)
+    installFollowupPriority(agent)
     try {
       service.applyDefaultPermission(agent)
     } catch (error) {

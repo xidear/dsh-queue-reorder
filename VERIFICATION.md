@@ -1,6 +1,6 @@
 # 验证记录
 
-最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首，以及审批增强（人话标题、结构化审阅卡、只读插件列表自动放行）。`node test/plugin.test.mjs` **39 / 39 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡（插件列表、PowerShell 升权）和自动放行（见下文两节）。下面的 24 / 24、32 / 32、38 / 38 为各阶段历史记录。
+最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首，以及审批增强（人话标题、结构化审阅卡、只读插件列表自动放行）。`node test/plugin.test.mjs` **40 / 40 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡（插件列表、PowerShell 升权）和自动放行（见下文两节）。下面的 24 / 24、32 / 32、38 / 38 为各阶段历史记录。
 
 环境：Windows，DSH `0.3.0-rc.4`（安装包 `app.asar` 源码与独立 CLI）。单元测试 `node --test test/plugin.test.mjs`：**24 / 24 通过**（2026-12-19；包含正常关闭队列修复、默认权限）。
 
@@ -16,24 +16,27 @@
 ## 1.3.0 连续两次 Enter 提交队首
 
 - 环境：DSH `0.3.0-rc.4`（Desktop 安装包内的 CLI，`ELECTRON_RUN_AS_NODE=1`），隔离 `DSH_HOME=.testhome-headsubmit/.dsh`、profile `headsubmit`、端口 `60361`；用 Edge 159 headless + CDP 驱动真实页面。仅测试 profile 将默认权限设为完全权限以避免测试工具审批；未触碰 Desktop profile 或用户会话。
-- 单元测试：`node test/plugin.test.mjs` **39 / 39 通过**。新增覆盖 `submitFirst` 空闲时只唤醒队首（暂时停放其余项后恢复）、运行中走 `steer`、aborted 后回落并提升队首、空队列/非法请求/已中止 signal 拒绝，以及双击 `Enter` 状态机（时间窗口、连按重置、修饰键、IME、长按 repeat）。
+- 单元测试：`node test/plugin.test.mjs` **40 / 40 通过**。新增覆盖 `submitFirst` 空闲时只唤醒队首（暂时停放其余项后恢复）、运行中走 `steer`、aborted 后回落并提升队首、空队列/非法请求/已中止 signal 拒绝，以及双击 `Enter` 状态机（时间窗口、连按重置、修饰键、IME、长按 repeat）。
 - 运行中实测（会话 `session-cb867d94-b045-4477-b720-7e0a83b10723`）：运行中的回合里排队 `RUN_HEAD_A`、`RUN_TAIL_B`；展开队列显示 2 条，提示为“空输入框连按两次 Enter，提交队首消息”。在空输入框连按两次 `Enter` 后，UI 立刻只剩 `RUN_TAIL_B`，日志：
   - `turn 1 / step 2` 的 `user/message` 只有 `RUN_HEAD_A`，随后 `assistant/message` 为 `RUN_HEAD_A_OK`；
   - `turn 1 completed` 后 `turn 2 / step 1` 才领取 `RUN_TAIL_B`，随后回复 `RUN_TAIL_B_OK`。
 - Stop 后空闲实测（会话 `session-0c686f80-ea32-4222-88d0-1738915cb7f4`）：运行中排队 `IDLE_HEAD_C`、`IDLE_TAIL_D` 后点 Stop 并等待收敛，队列仍为 `[IDLE_HEAD_C, IDLE_TAIL_D]`；连按两次 `Enter` 后 UI 只剩 `IDLE_TAIL_D`，日志：
   - seq 21 移出队首 `IDLE_HEAD_C`；seq 22 以 durable splice 暂时停放队尾；seq 23 `followup` 放回并唤醒队首；seq 24 `turn 2 start`；seq 25 只领取 `IDLE_HEAD_C`；seq 26 把 `IDLE_TAIL_D` 原样放回队首（`removedCount: 0, inserted: [IDLE_TAIL_D]`）。
   - `turn 2 / step 1` 的 `user/message` 只有 `IDLE_HEAD_C`，回复 `IDLE_HEAD_C_OK`；`turn 3 / step 1` 才领取 `IDLE_TAIL_D`，回复 `IDLE_TAIL_D_OK`。
-- 两次 UI 实测控制台错误均为 0；截图见 `artifacts/submit-first-running.png`、`artifacts/submit-first-idle.png`（测试产物，git 忽略）。测试脚本 `artifacts/test-submit-first.mjs` 通过 CDP 连接（避免沙箱内 Node 启动子进程的命名管道限制）运行。
+- 两次 UI 实测控制台错误均为 0；截图见 `artifacts/submit-first-running.png`、`artifacts/submit-first-idle.png`（测试产物，git 忽略）。测试脚本为 `scripts/verify-submit-first-ui.mjs`，通过 CDP 连接（避免沙箱内 Node 启动子进程的命名管道限制）运行。
 - 过程中发现并修复：最初空闲分支直接 `followup(head)` 会在同步唤醒时先 claim 掉旧队首，导致实际提交的是第二条；现改为先 durable splice 停放其余项、唤醒队首后再把其余项放回，已验证只领取队首。该停放使用直接 `session.append('agent/inbox/spliced')`，避免触发其他插件对 `agent/inbox/discarded` 的副作用。
+- Desktop 热更新说明：修改 Host 后仅 Client 先更新时，双击 Enter 会触发新快捷键但旧 Host 没有 `submitFirst`，表现为 toast“提交队首失败，请重试。”。调用 `plugin_manager` 的 `set_bundle(dsh-queue-reorder, enabled=true)` 可让 HMR 重新协调并重载变化的 Host 模块（返回 `application: "applied"`、无冲突警告），随后无需重启 Desktop 即可使用；全新启动（或重启）也直接加载完整实现。
 
 ## 1.3.0 审批增强（可读审批卡 + 只读插件列表自动放行）
 
 - 环境：Windows，DSH `0.3.0-rc.4`（Desktop 安装包内 CLI，`ELECTRON_RUN_AS_NODE=1`）；隔离 `DSH_HOME=.testhome-approval/.dsh`、profile `approvaltest`、端口 `60371`；Edge 159 headless + CDP 驱动真实页面（1280×900，zh-CN）。仅测试 profile 使用测试副本；未触碰 Desktop profile 或用户会话。
-- 单测：`node test/plugin.test.mjs` **39 / 39 通过**。新增覆盖：沙箱升权 reason 解析（本机与远程主机）、`plugin_manager`/`bash`/`pwsh` 等动作人话标签、仅只读插件管理动作（`list_plugins`/`list_bundles`/`list_version_exemptions`）可自动放行、非只读/非升权（Auto review 的 `ask`）保持委托、没有对应 `tool/call` 时不自动放行、`approval-review.json` 关闭开关、zh/en 字典键集合一致，以及 `conversation.approval.detail` 以 `priority: -1` 注册。
-- 审阅卡实测（`plugin_manager` `list_plugins`，配置 `{"autoAllowReadOnly":false}` 关闭自动放行）：真实会话触发审批（约 5–7 秒出现），原生标题由原始 JSON 一行变为“允许这次「列出已安装的插件」使用完全访问权限？”。审阅卡显示“低风险 / 只读 / 完全访问”标签、动作“列出已安装的插件（最多 100 个）”、影响说明（明确这是只读列表，工具那句“配置更改会保留…”是通用模板）、放行范围“仅这一次调用可使用完全访问权限（danger-full-access）……不会改变当前会话的权限模式。拒绝后这次调用不执行……”，并保留原生“拒绝 / 允许一次”按钮。卡片宽 993px，视口无横向溢出，详情区 `scrollHeight == clientHeight == 275`，控制台 0 error；点击“允许一次”后日志 `approval/decided` 为 `allowed-once`。截图：`artifacts/approval-review-plugin-manager.png`、`artifacts/approval-review-plugin-manager-raw.png`。
-- 审阅卡实测（`pwsh` 升权：`command=Get-ChildItem -Force`，`sandbox_permissions=danger-full-access`）：标题为“允许这次「运行一条命令」使用完全访问权限？”；卡片显示“低风险 / 只读 / 完全访问”，动作“运行一条只读查询命令”，并注明“按键名判断……仅供参考”，预览框显示 `Get-ChildItem -Force`，并显示放行范围与拒绝后果。卡片高 443px，详情区 `scrollHeight == clientHeight == 319`，控制台 0 error。截图：`artifacts/approval-review-pwsh.png`、`artifacts/approval-review-pwsh-raw.png`。
+- 单测：`node test/plugin.test.mjs` **40 / 40 通过**。新增覆盖：沙箱升权 reason 解析（本机与远程主机）、`plugin_manager`/`bash`/`pwsh` 等动作人话标签、仅只读插件管理动作（`list_plugins`/`list_bundles`/`list_version_exemptions`）可自动放行、非只读/非升权（Auto review 的 `ask`）保持委托、没有对应 `tool/call` 时不自动放行、`approval-review.json` 不存在默认开启/损坏或字段类型错误保守关闭、设置服务读取与持久化、zh/en 字典键集合一致、`conversation.approval.detail` 以 `priority: -1` 注册，以及审批设置 Remote 编解码。
+- 审阅卡实测（`plugin_manager` `list_plugins`，在设置里关闭自动放行）：真实会话触发审批（约 5–7 秒出现），原生标题由原始 JSON 一行变为“允许这次「列出已安装的插件」使用完全访问权限？”。审阅卡显示“低风险 / 操作只读 / 本次授权：完全访问”标签、动作“列出已安装的插件（最多 100 个）”、影响说明“只读取当前配置档案（profile）里的插件列表，不会启用、停用、安装或卸载任何内容，也不改动配置。”、放行范围“仅这一次调用可使用完全访问权限（danger-full-access）……不会改变当前会话的权限模式。拒绝后这次调用不执行……”，并保留原生“拒绝 / 允许一次”按钮。1280×900 下视口无横向溢出，详情区 `scrollHeight == clientHeight == 256`，控制台 0 error；点击“允许一次”后日志 `approval/decided` 为 `allowed-once`。截图：`artifacts/approval-review-plugin-manager.png`、`artifacts/approval-review-plugin-manager-raw.png`、`artifacts/approval-review-plugin-manager-narrow.png`。
+- 审阅卡实测（`pwsh` 升权：`command=Get-ChildItem -Force`，`sandbox_permissions=danger-full-access`）：标题为“允许这次「运行一条命令」使用完全访问权限？”；卡片显示“低风险 / 操作只读 / 本次授权：完全访问”，动作“运行一条看起来只读的命令”，并注明“按命令关键字初判为只读查询，预计不会修改文件。仅供参考。”，预览框显示 `Get-ChildItem -Force`，并显示放行范围与拒绝后果。详情区 `scrollHeight == clientHeight == 320`，控制台 0 error。截图：`artifacts/approval-review-pwsh.png`、`artifacts/approval-review-pwsh-raw.png`、`artifacts/approval-review-pwsh-narrow.png`。
+- 窄屏实测：在 440×900 视口下，审批卡宽 433px、审阅区宽 332px，审阅区可见且视口无横向溢出（`bodyOverflowX=false`）；截图 `artifacts/approval-review-plugin-manager-narrow.png`、`artifacts/approval-review-pwsh-narrow.png`。正文与“拒绝 / 允许一次”按钮仍可见，详情区可滚动。
 - 键盘实测：聚焦“技术详情”的 `<summary>` 后按 `Enter`，记录到 `keyboardToggle.open=true` 且 `keyboardToggle.stillWaiting=true`——详情展开、审批仍待处理（没有误触原生卡片的 Enter=允许）；之后再点“允许一次”。实现上给 `<summary>` 加了 `role="button"`，原生卡片键盘处理会跳过按钮类目标。
-- 自动放行实测（删除 `approval-review.json`，默认开启）：相同 `plugin_manager list_plugins` 提示词下，脚本每 500ms 轮询未见到任何审批卡（`sawCard=false`），模型约 6.5 秒后回复 `AUTO_OK_8317`；会话 `session-36accc10-ee3f-43c5-b048-d1f8ed10f0de` 日志 `seq=18 approval/asked`（`plugin_manager`、callId `chatcmpl-tool-be3a114dfa524291`）与 `seq=19 approval/decided`（`outcome=allowed-once`）**同一毫秒**（`time=1797691133085`）写入。另两次较早的自动放行运行同样无卡片并记录了 `allowed-once`；关闭开关时同词仍出现审批卡（见上）。
+- 设置项实测：真实“设置 → 通用 → 会话偏好”中出现“只读插件列表自动放行”复选框（role=switch，`aria-label=自动放行只读插件列表`）。首次打开时（配置文件不存在）为“已开启”；点击后变为“已关闭”、提示“当前：每次都会显示审阅卡，由你决定是否允许。”，磁盘文件写入 `{\n  "version": 1,\n  "autoAllowReadOnly": false\n}`；重新打开设置仍为关闭。再次点击开启后文件为 `"autoAllowReadOnly": true`、提示变为“当前：只读插件列表不再弹窗（默认）”。控制台 0 error；截图 `artifacts/approval-review-settings.png`。
+- 自动放行实测（通过上述设置开关开启后）：相同 `plugin_manager list_plugins` 提示词下，脚本每 500ms 轮询未见到任何审批卡（`sawCard=false`），模型约 7.5 秒后回复 `AUTO_OK_8317`；会话 `session-0265e3e5-0420-43d9-a149-ad0ed607a985` 日志 `seq=18 approval/asked`（`plugin_manager`、callId `chatcmpl-tool-9cd02d91413cbe10`）与 `seq=19 approval/decided`（`outcome=allowed-once`）在 1ms 内写入（time 1797693053758 → 1797693053759）。另几次自动放行运行同样无卡片并记录了 `allowed-once`；关闭开关时同词仍出现审批卡（见上）。
 - 说明：风险徽标是依据工具动作与命令关键字的提示，不是自动裁判；自动放行仅覆盖只读 `plugin_manager` 列表的沙箱升权（`escalate sandbox to ...`），不会覆盖 Auto review 的 `ask`。最终代码改动后未重启 Desktop；Desktop 需重启或触发插件重载后才会加载新 Host/Client 代码。隔离测试宿主与 `.testhome-approval`、`.test-approval` 在验证后清理（证据与截图保存在 `artifacts/`）。
 
 ## 已验证项目
