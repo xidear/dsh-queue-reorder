@@ -28,12 +28,19 @@ window.__ModuleLoader__.load({
       'queue.editFailed': '编辑失败：这条消息可能已经开始发送。',
       'queue.removeFailed': '删除失败：这条消息可能已经开始发送。',
       'queue.steerFailed': '插话发送失败，请重试。',
-      'queue.edit.attachmentsHint': '编辑文字（保留图片与文件）',
+      'queue.edit.attachmentsHint': '编辑图片、文件和文字（回到输入框）',
       'queue.edit.attachmentsPlaceholder': '输入说明文字，图片与文件会保留',
+      'queue.edit.composerHint': '回到输入框编辑（保留已输入内容）',
+      'queue.edit.composerFailed': '回到输入框编辑失败：请重试；输入框已有内容不会丢失。',
+      'queue.edit.composerBusy': '输入框正在发送消息，请发送完成后再编辑。',
+      'queue.edit.composerDone': '已回到输入框，可继续编辑后发送',
       'queue.dragHandle': '拖动调整第 {position} 条排队消息（共 {total} 条）',
       'queue.dragHint': '拖动调整顺序，或用上下方向键移动',
       'queue.reorderFailed': '调整顺序失败：这条消息可能已经开始发送。',
       'queue.moved': '已移动到第 {position} 条，共 {total} 条',
+      'queue.submitFirstHint': '空输入框连按两次 Enter，提交队首消息',
+      'queue.submitFirstFailed': '提交队首失败，请重试。',
+      'queue.submittedFirst': '已提交队首消息',
       'macro.label': '宏',
       'macro.open': '打开流程宏',
       'macro.title': '流程宏',
@@ -129,6 +136,84 @@ window.__ModuleLoader__.load({
       'workspaceModel.saving': '保存中…',
       'workspaceModel.modelFallback': '{provider} / {model}',
       'workspaceModel.empty': '暂无可用模型。',
+      'approval.risk.low': '低风险',
+      'approval.risk.medium': '需留意',
+      'approval.risk.high': '高风险',
+      'approval.risk.unknown': '请核对',
+      'approval.readonly': '操作只读',
+      'approval.modeChip': '本次授权：{mode}',
+      'approval.mode.dangerFullAccess': '完全访问',
+      'approval.mode.workspaceWrite': '工作区写入',
+      'approval.mode.readOnly': '只读',
+      'approval.section.action': '这次要做什么',
+      'approval.section.preview': '实际内容',
+      'approval.section.scope': '这次放行什么',
+      'approval.preview.command': '要执行的命令',
+      'approval.preview.input': '要输入终端的文字',
+      'approval.preview.patch': '补丁内容',
+      'approval.preview.args': '参数',
+      'approval.scope.full': '仅这一次调用可使用完全访问权限（danger-full-access）：不受工作区沙箱限制，可以读写本机上的其他位置。',
+      'approval.scope.workspace': '仅这一次调用可使用工作区写入权限（workspace-write）：可以写入当前工作区。',
+      'approval.scope.readonly': '仅这一次调用可使用只读权限（read-only）。',
+      'approval.scope.generic': '只放行这一次调用。',
+      'approval.next': '不会改变当前会话的权限模式。拒绝后这次调用不执行，助手会收到被拒绝的结果。',
+      'approval.why': '工具给出的理由：{reason}',
+      'approval.note': '工具对动作的说明：{text}',
+      'approval.raw': '技术详情',
+      'approval.raw.tool': '工具',
+      'approval.raw.args': '原始参数',
+      'approval.raw.why': '原始理由',
+      'approval.unavailable': '暂时读不到这次调用的参数；请以卡片上方的说明为准。',
+      'approval.pm.listPlugins': '列出已安装的插件（最多 {limit} 个）',
+      'approval.pm.listBundles': '列出已安装的插件包（最多 {limit} 个）',
+      'approval.pm.listExemptions': '查看版本兼容豁免列表',
+      'approval.pm.setPluginOn': '启用插件：{target}',
+      'approval.pm.setPluginOff': '停用插件：{target}',
+      'approval.pm.setBundleOn': '启用插件包：{target}',
+      'approval.pm.setBundleOff': '停用插件包：{target}',
+      'approval.pm.install': '安装插件包：{target}',
+      'approval.pm.remove': '移除插件包：{target}',
+      'approval.pm.setExemption': '设置版本兼容豁免：{target}（{runtimeVersion}）',
+      'approval.pm.unknown': '管理 DSH 插件：{action}',
+      'approval.pm.effect.list': '只读取当前配置档案（profile）里的插件列表，不会启用、停用、安装或卸载任何内容，也不改动配置。',
+      'approval.pm.effect.exemptions': '只读取版本兼容豁免列表，不修改任何设置。',
+      'approval.pm.effect.set': '会修改当前配置档案（profile）中的插件启用状态，影响该档案下的所有会话；不会安装或删除代码。',
+      'approval.pm.effect.install': '会把插件包安装到当前配置档案，可能下载代码并运行已批准的构建脚本；安装的 Host 代码会在工作区沙箱之外运行，影响所有会话。',
+      'approval.pm.effect.remove': '会从当前配置档案移除这个插件包，影响所有会话；可能需要重启才能完全生效。',
+      'approval.pm.effect.exemption': '会修改版本兼容豁免记录，让原本不兼容的插件可以运行；可能崩溃或丢失数据。',
+      'approval.pm.effect.unknown': '会调用插件管理工具执行 {action}；请核对参数。',
+      'approval.bash.title': '运行一条 Shell 命令',
+      'approval.bash.title.readonly': '运行一条看起来只读的命令',
+      'approval.bash.title.high': '运行一条可能改动文件或系统的命令',
+      'approval.bash.detail.readonly': '按命令关键字初判为只读查询，预计不会修改文件。仅供参考。',
+      'approval.bash.detail.write': '会执行这条命令；它可能写入或删除文件，也可能访问网络。请核对命令内容。',
+      'approval.bash.detail.high': '命令里出现了可能改动、删除文件或变更系统的关键字；请确认目标和路径。',
+      'approval.file.write': '写入文件：{path}',
+      'approval.file.edit': '编辑文件：{path}',
+      'approval.file.read': '读取文件：{path}',
+      'approval.file.patch': '应用文件补丁',
+      'approval.file.write.detail': '会写入或覆盖这个文件的内容。',
+      'approval.file.edit.detail': '会修改这个文件的局部内容。',
+      'approval.file.read.detail': '只读取这个文件，不修改内容。',
+      'approval.file.patch.detail': '会修改补丁涉及的文件。',
+      'approval.terminal.title': '向终端输入文字',
+      'approval.terminal.detail': '会把这段文字发送到终端；如果以回车结束，它会被当作命令执行。',
+      'approval.tool.generic': '调用工具 {tool}',
+      'approval.tool.genericDetail': '这是工具自己发起的确认请求；请结合卡片上方的说明和原始参数判断。',
+      'approval.targetUnknown': '（未填写）',
+      'approval.noArgs': '（无参数）',
+      'approvalSetting.title': '只读插件列表自动放行',
+      'approvalSetting.description': '仅当插件管理器只做只读列表操作（list_plugins / list_bundles / list_version_exemptions）并申请沙箱升权时，直接放行一次、不弹审批卡。其它操作和 Auto review 的拦截仍照常审批。',
+      'approvalSetting.on': '已开启',
+      'approvalSetting.off': '已关闭',
+      'approvalSetting.onHint': '当前：只读插件列表不再弹窗（默认）。每次放行仍写入审批审计日志。',
+      'approvalSetting.offHint': '当前：每次都会显示审阅卡，由你决定是否允许。',
+      'approvalSetting.loading': '正在读取…',
+      'approvalSetting.loadFailed': '读取审批设置失败：{message}',
+      'approvalSetting.saveFailed': '保存审批设置失败：{message}',
+      'approvalSetting.saving': '保存中…',
+      'approvalSetting.retry': '重试',
+      'approvalSetting.switchLabel': '自动放行只读插件列表',
     }
 
     const en = {
@@ -146,12 +231,19 @@ window.__ModuleLoader__.load({
       'queue.editFailed': 'Edit failed: this message may have already started sending.',
       'queue.removeFailed': 'Removal failed: this message may have already started sending.',
       'queue.steerFailed': 'Steering failed. Try again.',
-      'queue.edit.attachmentsHint': 'Edit text (keeps images and files)',
+      'queue.edit.attachmentsHint': 'Edit images, files, and text in the composer',
       'queue.edit.attachmentsPlaceholder': 'Add message text; images and files are kept',
+      'queue.edit.composerHint': 'Edit in the composer (keeps your current draft)',
+      'queue.edit.composerFailed': 'Could not move this message into the composer. Try again; your current draft is preserved.',
+      'queue.edit.composerBusy': 'The composer is sending a message. Try editing again when it finishes.',
+      'queue.edit.composerDone': 'Moved to the composer for editing',
       'queue.dragHandle': 'Drag queued message {position} of {total} to reorder',
       'queue.dragHint': 'Drag to reorder, or use the up and down arrow keys',
       'queue.reorderFailed': 'Could not reorder: this message may have already started sending.',
       'queue.moved': 'Moved to position {position} of {total}',
+      'queue.submitFirstHint': 'Press Enter twice in the empty composer to submit the first queued message',
+      'queue.submitFirstFailed': 'Could not submit the first queued message. Try again.',
+      'queue.submittedFirst': 'Submitted the first queued message',
       'macro.label': 'Macros',
       'macro.open': 'Open prompt macros',
       'macro.title': 'Prompt macros',
@@ -247,6 +339,84 @@ window.__ModuleLoader__.load({
       'workspaceModel.saving': 'Saving…',
       'workspaceModel.modelFallback': '{provider} / {model}',
       'workspaceModel.empty': 'No models are currently available.',
+      'approval.risk.low': 'Low risk',
+      'approval.risk.medium': 'Check this',
+      'approval.risk.high': 'High risk',
+      'approval.risk.unknown': 'Review needed',
+      'approval.readonly': 'Read-only action',
+      'approval.modeChip': 'Grant: {mode}',
+      'approval.mode.dangerFullAccess': 'Full access',
+      'approval.mode.workspaceWrite': 'Workspace write',
+      'approval.mode.readOnly': 'Read-only',
+      'approval.section.action': 'What this call does',
+      'approval.section.preview': 'Actual content',
+      'approval.section.scope': 'What this grant covers',
+      'approval.preview.command': 'Command to run',
+      'approval.preview.input': 'Text to send to the terminal',
+      'approval.preview.patch': 'Patch content',
+      'approval.preview.args': 'Arguments',
+      'approval.scope.full': 'This one call may use Full access (danger-full-access): it is not confined to the workspace and may read or write elsewhere on this computer.',
+      'approval.scope.workspace': 'This one call may use Workspace write (workspace-write): it may write inside the current workspace.',
+      'approval.scope.readonly': 'This one call may use Read-only access (read-only).',
+      'approval.scope.generic': 'This grant covers only this call.',
+      'approval.next': 'The session’s permission mode stays unchanged. Rejecting means this call does not run and the assistant receives a rejection.',
+      'approval.why': 'Reason given by the tool: {reason}',
+      'approval.note': 'Tool description: {text}',
+      'approval.raw': 'Technical details',
+      'approval.raw.tool': 'Tool',
+      'approval.raw.args': 'Raw arguments',
+      'approval.raw.why': 'Raw reason',
+      'approval.unavailable': 'The call details are not loaded yet; rely on the request above for now.',
+      'approval.pm.listPlugins': 'List installed plugins (up to {limit})',
+      'approval.pm.listBundles': 'List installed bundles (up to {limit})',
+      'approval.pm.listExemptions': 'List version-compatibility exemptions',
+      'approval.pm.setPluginOn': 'Enable plugin: {target}',
+      'approval.pm.setPluginOff': 'Disable plugin: {target}',
+      'approval.pm.setBundleOn': 'Enable bundle: {target}',
+      'approval.pm.setBundleOff': 'Disable bundle: {target}',
+      'approval.pm.install': 'Install bundle: {target}',
+      'approval.pm.remove': 'Remove bundle: {target}',
+      'approval.pm.setExemption': 'Set version exemption: {target} ({runtimeVersion})',
+      'approval.pm.unknown': 'Manage DSH plugins: {action}',
+      'approval.pm.effect.list': 'Only reads the list of plugins in the current profile; nothing is enabled, disabled, installed, removed, or reconfigured.',
+      'approval.pm.effect.exemptions': 'Only reads the version-compatibility exemptions; no settings change.',
+      'approval.pm.effect.set': 'Changes plugin enablement in the current profile, affecting every session in that profile; no code is installed or removed.',
+      'approval.pm.effect.install': 'Installs a bundle into the current profile; it may download code and run approved build scripts. Installed Host code runs outside the workspace sandbox and affects every session.',
+      'approval.pm.effect.remove': 'Removes this bundle from the current profile, affecting every session; a restart may be needed for the change to take full effect.',
+      'approval.pm.effect.exemption': 'Changes the compatibility exemption record so an otherwise incompatible plugin can run; it may crash or lose data.',
+      'approval.pm.effect.unknown': 'Runs the plugin manager action {action}; check the arguments.',
+      'approval.bash.title': 'Run a shell command',
+      'approval.bash.title.readonly': 'Run a command that looks read-only',
+      'approval.bash.title.high': 'Run a command that may change files or the system',
+      'approval.bash.detail.readonly': 'A keyword check suggests this is a read-only query and likely does not change files. This is a hint only.',
+      'approval.bash.detail.write': 'Runs this command; it may write or delete files, or access the network. Check the command text.',
+      'approval.bash.detail.high': 'The command contains keywords that may change or delete files or alter the system; verify the target and paths.',
+      'approval.file.write': 'Write file: {path}',
+      'approval.file.edit': 'Edit file: {path}',
+      'approval.file.read': 'Read file: {path}',
+      'approval.file.patch': 'Apply a file patch',
+      'approval.file.write.detail': 'Writes or overwrites the contents of this file.',
+      'approval.file.edit.detail': 'Changes part of this file.',
+      'approval.file.read.detail': 'Only reads this file; its contents stay unchanged.',
+      'approval.file.patch.detail': 'Changes the files touched by the patch.',
+      'approval.terminal.title': 'Type text into a terminal',
+      'approval.terminal.detail': 'Sends this text to the terminal; if it ends with Enter, it runs as a command.',
+      'approval.tool.generic': 'Call tool {tool}',
+      'approval.tool.genericDetail': 'This confirmation comes from the tool itself; judge it from the request above and the raw arguments.',
+      'approval.targetUnknown': '(not given)',
+      'approval.noArgs': '(no arguments)',
+      'approvalSetting.title': 'Auto-allow read-only plugin listings',
+      'approvalSetting.description': 'Only when the plugin manager performs a read-only listing (list_plugins / list_bundles / list_version_exemptions) and asks for sandbox escalation, grant this one call directly without showing the approval card. Other actions and Auto review holds still ask as usual.',
+      'approvalSetting.on': 'On',
+      'approvalSetting.off': 'Off',
+      'approvalSetting.onHint': 'Current: read-only plugin listings are granted without a card (default). Every grant is still written to the approval audit log.',
+      'approvalSetting.offHint': 'Current: every grant shows the review card so you can decide.',
+      'approvalSetting.loading': 'Loading…',
+      'approvalSetting.loadFailed': 'Could not load the approval setting: {message}',
+      'approvalSetting.saveFailed': 'Could not save the approval setting: {message}',
+      'approvalSetting.saving': 'Saving…',
+      'approvalSetting.retry': 'Retry',
+      'approvalSetting.switchLabel': 'Auto-allow read-only plugin listings',
     }
 
     const CSS = `
@@ -262,6 +432,7 @@ window.__ModuleLoader__.load({
 .dsh-queue-reorder-chevron{display:grid;flex:none;place-items:center;width:14px;height:14px;color:var(--dsw-alias-label-tertiary);}
 .dsh-queue-reorder-list{max-height:180px;overflow-y:auto;margin:0;padding:0;list-style:none;}
 .dsh-queue-reorder-listDragging{user-select:none;}
+.dsh-queue-reorder-hint{margin:0;padding:0 12px 5px 39px;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xs-13);font-size:11px;line-height:16px;}
 .dsh-queue-reorder-row{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 5px 4px 12px;border-radius:var(--dsw-radius-md);}
 .dsh-queue-reorder-rowWithHandle{gap:8px;padding-left:5px;}
 .dsh-queue-reorder-row + .dsh-queue-reorder-row{box-shadow:inset 0 1px 0 var(--dsw-alias-border-l1);}
@@ -370,6 +541,38 @@ window.__ModuleLoader__.load({
 .dsh-queue-reorder-workspaceModelHint{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}
 .dsh-queue-reorder-workspaceModelLoading{padding:24px 4px;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:13px;margin:0;}
 @media (max-width:767px){.dsh-queue-reorder-defaultPermissionText{padding-right:16px;}.dsh-queue-reorder-defaultPermission{align-items:flex-start;flex-wrap:wrap;}.dsh-queue-reorder-defaultPermissionSelect{max-width:100%;}}
+.dsh-queue-reorder-approvalReview{display:flex;flex-direction:column;gap:8px;padding:2px 0;font-family:var(--dsw-font-family,inherit);font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);word-break:normal;overflow-wrap:anywhere;text-align:left;}
+.dsh-queue-reorder-approvalReviewTags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+.dsh-queue-reorder-approvalReviewBadge{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;}
+.dsh-queue-reorder-approvalReviewDot{flex:none;width:6px;height:6px;border-radius:999px;background:currentColor;}
+.dsh-queue-reorder-approvalReviewRiskLow{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 55%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 12%,transparent);}
+.dsh-queue-reorder-approvalReviewRiskMedium{color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 14%,transparent);}
+.dsh-queue-reorder-approvalReviewRiskHigh{color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 60%,var(--dsw-alias-label-primary));background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);}
+.dsh-queue-reorder-approvalReviewRiskUnknown{color:var(--dsw-alias-label-secondary);background:color-mix(in srgb,var(--dsw-alias-label-secondary) 10%,transparent);}
+.dsh-queue-reorder-approvalReviewChip{display:inline-flex;align-items:center;height:22px;padding:0 8px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:999px;font-size:12px;line-height:1;color:var(--dsw-alias-label-secondary);white-space:nowrap;}
+.dsh-queue-reorder-approvalReviewMode{color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 60%,var(--dsw-alias-label-primary));border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 28%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);}
+.dsh-queue-reorder-approvalReviewBlock{margin:0;}
+.dsh-queue-reorder-approvalReviewKicker{margin:0 0 2px;color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:500;line-height:16px;letter-spacing:.04em;}
+.dsh-queue-reorder-approvalReviewAction{margin:0;color:var(--dsw-alias-label-primary);font-size:15px;font-weight:600;line-height:22px;}
+.dsh-queue-reorder-approvalReviewEffect{margin:2px 0 0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px;}
+.dsh-queue-reorder-approvalReviewPreview{box-sizing:border-box;margin:4px 0 0;padding:8px 10px;max-height:140px;overflow:auto;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-primary);font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:12px;line-height:18px;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;text-align:left;}
+.dsh-queue-reorder-approvalReviewScope{margin:0;padding:6px 10px;border-left:2px solid var(--dsw-alias-state-business-primary);border-radius:0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;background:color-mix(in srgb,var(--dsw-alias-label-primary) 4%,transparent);}
+.dsh-queue-reorder-approvalReviewScopeTitle{margin:0 0 1px;color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600;line-height:18px;}
+.dsh-queue-reorder-approvalReviewScopeText{margin:0;color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:19px;}
+.dsh-queue-reorder-approvalReviewNext{margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:19px;}
+.dsh-queue-reorder-approvalReviewMeta{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;}
+.dsh-queue-reorder-approvalReviewRaw{border-top:0.5px solid var(--dsw-alias-border-l1);padding-top:8px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;}
+.dsh-queue-reorder-approvalReviewRaw>summary{cursor:pointer;color:var(--dsw-alias-label-secondary);font-weight:500;outline:none;}
+.dsh-queue-reorder-approvalReviewRaw>summary:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px;border-radius:2px;}
+.dsh-queue-reorder-approvalReviewRawBody{display:flex;flex-direction:column;gap:8px;margin-top:8px;}
+.dsh-queue-reorder-approvalReviewRawLabel{display:block;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:16px;}
+.dsh-queue-reorder-approvalReviewRawPre{margin:2px 0 0;padding:8px;max-height:160px;overflow:auto;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base));color:var(--dsw-alias-label-secondary);font-family:var(--ds-font-family-code,ui-monospace,monospace);font-size:12px;line-height:18px;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;}
+.dsh-queue-reorder-approvalReviewPending{margin:0;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;}
+.dsh-queue-reorder-approvalSettingSwitch{display:inline-flex;align-items:center;gap:8px;flex-shrink:0;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;cursor:pointer;user-select:none;}
+.dsh-queue-reorder-approvalSettingSwitch input{width:16px;height:16px;margin:0;accent-color:var(--dsw-alias-state-business-primary);cursor:pointer;}
+.dsh-queue-reorder-approvalSettingSwitch input:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px;}
+.dsh-queue-reorder-approvalSettingSwitch input:disabled{cursor:default;opacity:.55;}
+.dsh-queue-reorder-approvalSettingState{color:var(--dsw-alias-label-secondary);font-size:13px;}
 `
 
     const css = {
@@ -381,6 +584,7 @@ window.__ModuleLoader__.load({
       chevron: 'dsh-queue-reorder-chevron',
       list: 'dsh-queue-reorder-list',
       listDragging: 'dsh-queue-reorder-listDragging',
+      hint: 'dsh-queue-reorder-hint',
       row: 'dsh-queue-reorder-row',
       rowWithHandle: 'dsh-queue-reorder-rowWithHandle',
       rowDragging: 'dsh-queue-reorder-rowDragging',
@@ -453,6 +657,35 @@ window.__ModuleLoader__.load({
       hint: 'dsh-queue-reorder-defaultPermissionHint',
       error: 'dsh-queue-reorder-defaultPermissionError',
       inlineError: 'dsh-queue-reorder-defaultPermissionInlineError',
+    }
+    const arc = {
+      root: 'dsh-queue-reorder-approvalReview',
+      tags: 'dsh-queue-reorder-approvalReviewTags',
+      badge: 'dsh-queue-reorder-approvalReviewBadge',
+      dot: 'dsh-queue-reorder-approvalReviewDot',
+      riskLow: 'dsh-queue-reorder-approvalReviewRiskLow',
+      riskMedium: 'dsh-queue-reorder-approvalReviewRiskMedium',
+      riskHigh: 'dsh-queue-reorder-approvalReviewRiskHigh',
+      riskUnknown: 'dsh-queue-reorder-approvalReviewRiskUnknown',
+      chip: 'dsh-queue-reorder-approvalReviewChip',
+      mode: 'dsh-queue-reorder-approvalReviewMode',
+      block: 'dsh-queue-reorder-approvalReviewBlock',
+      kicker: 'dsh-queue-reorder-approvalReviewKicker',
+      action: 'dsh-queue-reorder-approvalReviewAction',
+      effect: 'dsh-queue-reorder-approvalReviewEffect',
+      preview: 'dsh-queue-reorder-approvalReviewPreview',
+      scope: 'dsh-queue-reorder-approvalReviewScope',
+      scopeTitle: 'dsh-queue-reorder-approvalReviewScopeTitle',
+      scopeText: 'dsh-queue-reorder-approvalReviewScopeText',
+      next: 'dsh-queue-reorder-approvalReviewNext',
+      meta: 'dsh-queue-reorder-approvalReviewMeta',
+      raw: 'dsh-queue-reorder-approvalReviewRaw',
+      rawBody: 'dsh-queue-reorder-approvalReviewRawBody',
+      rawLabel: 'dsh-queue-reorder-approvalReviewRawLabel',
+      rawPre: 'dsh-queue-reorder-approvalReviewRawPre',
+      pending: 'dsh-queue-reorder-approvalReviewPending',
+      settingSwitch: 'dsh-queue-reorder-approvalSettingSwitch',
+      settingState: 'dsh-queue-reorder-approvalSettingState',
     }
     const wc = {
       dialog: 'dsh-queue-reorder-workspaceModelDialog',
@@ -547,6 +780,62 @@ window.__ModuleLoader__.load({
       typeSymbol: 'dsh-queue-reorder#QueueEditResult',
       create: () => ({ parse: value => value }),
     }
+    const readFileAttachmentRequestSchema = {
+      parse(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: read file attachment request must be an object')
+        for (const key of Object.keys(value)) {
+          if (key !== 'sessionId' && key !== 'attachment') throw new TypeError(`queueReorder: unexpected read file attachment request field "${key}"`)
+        }
+        if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) throw new TypeError('queueReorder: sessionId must be a non-empty string')
+        const attachment = value.attachment
+        if (attachment === null || typeof attachment !== 'object' || Array.isArray(attachment)) throw new TypeError('queueReorder: read file attachment must be an object')
+        for (const key of Object.keys(attachment)) {
+          if (key !== 'attachmentId' && key !== 'name' && key !== 'bytes') throw new TypeError(`queueReorder: unexpected file attachment field "${key}"`)
+        }
+        if (typeof attachment.attachmentId !== 'string' || attachment.attachmentId.length === 0) throw new TypeError('queueReorder: file attachment id must be a non-empty string')
+        if (typeof attachment.name !== 'string' || attachment.name.length === 0) throw new TypeError('queueReorder: file attachment name must be a non-empty string')
+        if (!Number.isSafeInteger(attachment.bytes) || attachment.bytes < 0) throw new TypeError('queueReorder: file attachment bytes must be a non-negative safe integer')
+        return {
+          sessionId: value.sessionId,
+          attachment: { attachmentId: attachment.attachmentId, name: attachment.name, bytes: attachment.bytes },
+        }
+      },
+    }
+    const readFileAttachmentRequestCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#QueueReadFileAttachmentRequest',
+      create: () => readFileAttachmentRequestSchema,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string', minLength: 1 },
+          attachment: {
+            type: 'object',
+            properties: {
+              attachmentId: { type: 'string', minLength: 1 },
+              name: { type: 'string', minLength: 1 },
+              bytes: { type: 'integer', minimum: 0 },
+            },
+            required: ['attachmentId', 'name', 'bytes'],
+            additionalProperties: false,
+          },
+        },
+        required: ['sessionId', 'attachment'],
+        additionalProperties: false,
+      },
+    }
+    const readFileAttachmentResultCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#QueueReadFileAttachmentResult',
+      create: () => ({
+        parse(value) {
+          if (value === null || typeof value !== 'object' || Array.isArray(value) || typeof value.data !== 'string') {
+            throw new TypeError('queueReorder: read file attachment result must contain base64 data')
+          }
+          return { data: value.data }
+        },
+      }),
+    }
     const steerRequestSchema = {
       parse(value) {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: steer request must be an object')
@@ -635,6 +924,28 @@ window.__ModuleLoader__.load({
     const macroListResultCodec = macroResultCodec('MacroListResult')
     const macroSaveResultCodec = macroResultCodec('MacroSaveResult')
     const macroDeleteResultCodec = macroResultCodec('MacroDeleteResult')
+    const submitFirstRequestSchema = {
+      parse(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: submitFirst request must be an object')
+        for (const key of Object.keys(value)) {
+          if (key !== 'sessionId') throw new TypeError(`queueReorder: unexpected submitFirst request field "${key}"`)
+        }
+        if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) throw new TypeError('queueReorder: sessionId must be a non-empty string')
+        return { sessionId: value.sessionId }
+      },
+    }
+    const submitFirstRequestCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#QueueSubmitFirstRequest',
+      create: () => submitFirstRequestSchema,
+      jsonSchema: {
+        type: 'object',
+        properties: { sessionId: { type: 'string', minLength: 1 } },
+        required: ['sessionId'],
+        additionalProperties: false,
+      },
+    }
+    const submitFirstResultCodec = macroResultCodec('QueueSubmitFirstResult')
     const searchInSessionRequestSchema = {
       parse(value) {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: search request must be an object')
@@ -801,6 +1112,28 @@ window.__ModuleLoader__.load({
     }
     const defaultPermissionResultCodec = macroResultCodec('DefaultPermissionState')
     const workspaceModelResultCodec = macroResultCodec('WorkspaceModelState')
+    const approvalReviewSettingsSchema = {
+      parse(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: approval review settings request must be an object')
+        for (const key of Object.keys(value)) {
+          if (key !== 'autoAllowReadOnly') throw new TypeError(`queueReorder: unexpected approval review settings field "${key}"`)
+        }
+        if (typeof value.autoAllowReadOnly !== 'boolean') throw new TypeError('queueReorder: autoAllowReadOnly must be a boolean')
+        return { autoAllowReadOnly: value.autoAllowReadOnly }
+      },
+    }
+    const approvalReviewSettingsCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#ApprovalReviewSettingsRequest',
+      create: () => approvalReviewSettingsSchema,
+      jsonSchema: {
+        type: 'object',
+        properties: { autoAllowReadOnly: { type: 'boolean' } },
+        required: ['autoAllowReadOnly'],
+        additionalProperties: false,
+      },
+    }
+    const approvalReviewResultCodec = macroResultCodec('ApprovalReviewSettings')
     const REMOTE_CONTRIBUTION = {
       package: PACKAGE,
       descriptors: [{
@@ -980,6 +1313,63 @@ window.__ModuleLoader__.load({
         }],
         cancellation: { parameter: 'signal' },
         result: workspaceModelResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/submitFirst`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'submitFirst',
+        description: 'Submit the first pending next-turn message to the session now: start a turn when idle or steer when running, leaving the rest queued.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: submitFirstRequestCodec,
+          strictCodec: submitFirstRequestCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: submitFirstResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/getApprovalReviewSettings`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'getApprovalReviewSettings',
+        description: 'Read the effective approval-review setting, including conservative fallback for a malformed settings file.',
+        invocation: { kind: 'direct' },
+        parameters: [],
+        result: approvalReviewResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/setApprovalReviewSettings`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'setApprovalReviewSettings',
+        description: 'Persist whether read-only plugin-manager listings are automatically granted once without showing an approval card.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: approvalReviewSettingsCodec,
+          strictCodec: approvalReviewSettingsCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: approvalReviewResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/readFileAttachment`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'readFileAttachment',
+        description: 'Read the stored bytes of a durable file attachment so a queued message can be returned to the composer with all of its files.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: readFileAttachmentRequestCodec,
+          strictCodec: readFileAttachmentRequestCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: readFileAttachmentResultCodec,
       }],
     }
 
@@ -1079,6 +1469,48 @@ window.__ModuleLoader__.load({
       return content.filter(block => block.type === 'text').map(block => block.text).join('')
     }
 
+    function decodeBase64Bytes(value) {
+      const binary = globalThis.atob(value)
+      const bytes = new Uint8Array(binary.length)
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+      return bytes
+    }
+
+    function canEditQueueInComposer(content) {
+      const attachments = queueAttachments(content)
+      return attachments.length > 0 && attachments.length === content.filter(block => block.type !== 'text').length
+    }
+
+    const DOUBLE_ENTER_WINDOW_MS = 600
+
+    // Stateful recognizer for two consecutive plain Enter presses. Repeats
+    // from a held key, IME confirmation, and modified Enter never advance it.
+    function createDoubleEnterGate(windowMs = DOUBLE_ENTER_WINDOW_MS, now = () => Date.now()) {
+      let lastEnter = null
+      return {
+        reset() { lastEnter = null },
+        keyDown(event) {
+          if (event.key !== 'Enter') {
+            lastEnter = null
+            return false
+          }
+          if (event.repeat === true) return false
+          if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+            || event.isComposing || event.keyCode === 229) {
+            lastEnter = null
+            return false
+          }
+          const timestamp = now()
+          if (lastEnter !== null && timestamp >= lastEnter && timestamp - lastEnter <= windowMs) {
+            lastEnter = null
+            return true
+          }
+          lastEnter = timestamp
+          return false
+        },
+      }
+    }
+
     function queueAttachments(content) {
       const attachments = []
       for (const block of content) {
@@ -1149,7 +1581,7 @@ window.__ModuleLoader__.load({
     }
 
     function QueueReorderDock({
-      useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, moveQueueItem, editQueueItem, steerQueueItem, renderFactorySlot, t,
+      input: composer, submitFirstQueueItem, useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, prepareQueueDraft, moveQueueItem, editQueueItem, steerQueueItem, renderFactorySlot, t,
     }) {
       const inbox = useProjection('inbox')
       const pendingSubmissions = useSession(s => s.pendingSubmissions)
@@ -1178,14 +1610,24 @@ window.__ModuleLoader__.load({
       const [moving, setMoving] = useState(null)
       const [optimistic, setOptimistic] = useState(null)
       const [announcement, setAnnouncement] = useState('')
+      const [submittingFirst, setSubmittingFirst] = useState(false)
+      const [enterGate] = useState(() => createDoubleEnterGate())
       const dragOrigin = useRef(null)
       const listRef = useRef(null)
       const optimisticTimer = useRef(null)
+      const submittingFirstRef = useRef(false)
+      const queueSubmit = useRef({ canSubmitFirst: false, run: () => {} })
       const listId = useId()
       const cancelEdit = useCallback(() => { setEditing(null) }, [])
       const changeEdit = useCallback((text) => {
         setEditing(current => current === null ? null : { ...current, text })
       }, [])
+      const composerDraft = composer?.draft ?? ''
+      const composerAttachmentCount = composer?.attachmentIds?.length ?? 0
+      const composerPhase = composer?.phase ?? 'plain'
+      const canSubmitFirst = queueMutable && queue.length > 0 && composer !== undefined
+        && composerPhase === 'plain' && composerDraft.trim() === '' && composerAttachmentCount === 0
+        && editing === null && busy === null && moving === null && drag === null && !submittingFirst
 
       useEffect(() => {
         if (rowCount === 0 && !collapsed) setCollapsed(true)
@@ -1214,6 +1656,10 @@ window.__ModuleLoader__.load({
       useEffect(() => () => {
         if (optimisticTimer.current !== null) clearTimeout(optimisticTimer.current)
       }, [])
+
+      useEffect(() => {
+        enterGate.reset()
+      }, [enterGate, queueMutable, queue.length, queue[0]?.id, composerPhase, composerDraft, composerAttachmentCount, editing, busy, moving, drag, submittingFirst])
 
       const displayQueue = useMemo(() => {
         const move = drag ?? optimistic
@@ -1280,6 +1726,36 @@ window.__ModuleLoader__.load({
         }
       }, [cancelEdit, editQueueItem, editing, notify, t])
 
+      const moveToComposer = useCallback(async (row) => {
+        if (composer === undefined) return
+        if (composer.phase !== 'plain' && composer.phase !== 'claimed') {
+          notify('error', t('queue.edit.composerBusy'))
+          return
+        }
+        setBusy(row.id)
+        let prepared = null
+        let attached = false
+        try {
+          prepared = await prepareQueueDraft(row.content)
+          if (prepared.ids.length > 0) {
+            if (!composer.addAttachments(prepared.ids)) throw new Error('the composer refused the restored attachments')
+            attached = true
+          }
+          if (prepared.text !== '' && !appendToDraft(prepared.text)) {
+            throw new Error('the composer refused the restored text')
+          }
+          await updateQueue(row.id, { kind: 'remove' })
+          composer.focus?.()
+          setAnnouncement(t('queue.edit.composerDone'))
+        } catch (error) {
+          console.warn('dsh-queue-reorder: moving queued message to composer failed', error)
+          notify('error', t('queue.edit.composerFailed'))
+          if (prepared !== null && !attached) prepared.release()
+        } finally {
+          setBusy(current => current === row.id ? null : current)
+        }
+      }, [appendToDraft, composer, notify, prepareQueueDraft, t, updateQueue])
+
       const steerItem = useCallback(async (itemId) => {
         setBusy(itemId)
         try {
@@ -1291,6 +1767,56 @@ window.__ModuleLoader__.load({
           setBusy(current => current === itemId ? null : current)
         }
       }, [notify, steerQueueItem, t])
+
+      const submitFirst = useCallback(async () => {
+        if (submittingFirstRef.current) return
+        submittingFirstRef.current = true
+        setSubmittingFirst(true)
+        try {
+          await submitFirstQueueItem()
+          setAnnouncement(t('queue.submittedFirst'))
+        } catch (error) {
+          console.warn('dsh-queue-reorder: submit first queue item failed', error)
+          notify('error', t('queue.submitFirstFailed'))
+        } finally {
+          submittingFirstRef.current = false
+          setSubmittingFirst(false)
+        }
+      }, [notify, submitFirstQueueItem, t])
+
+      queueSubmit.current = { canSubmitFirst, run: () => { void submitFirst() } }
+
+      useEffect(() => {
+        const onKeyDown = (event) => {
+          const target = event.target
+          if (!(target instanceof Element) || target.closest('[data-composer-input]') === null) {
+            enterGate.reset()
+            return
+          }
+          const latest = queueSubmit.current
+          if (!latest.canSubmitFirst) {
+            enterGate.reset()
+            return
+          }
+          const card = target.closest('[data-composer-card]')
+          if (card === null || card.querySelector('button[aria-haspopup="listbox"][aria-expanded="true"]') !== null) {
+            enterGate.reset()
+            return
+          }
+          if (!enterGate.keyDown(event)) return
+          event.preventDefault()
+          event.stopPropagation()
+          latest.run()
+        }
+        const reset = () => { enterGate.reset() }
+        window.addEventListener('keydown', onKeyDown, true)
+        window.addEventListener('pointerdown', reset, true)
+        return () => {
+          window.removeEventListener('keydown', onKeyDown, true)
+          window.removeEventListener('pointerdown', reset, true)
+          enterGate.reset()
+        }
+      }, [enterGate])
 
       const commitEdit = useCallback(() => { void saveEdit() }, [saveEdit])
 
@@ -1393,6 +1919,7 @@ window.__ModuleLoader__.load({
         const attachments = queueAttachments(row.content)
         const text = extractText(row.content)
         const hasNonText = row.content.some(block => block.type !== 'text')
+        const editInComposer = canEditQueueInComposer(row.content)
         const steerHint = running ? undefined : t('queue.steer.unavailable')
         const isEditing = editing !== null && editing.id === row.id
         const showHandle = showHandles && !isEditing
@@ -1468,9 +1995,12 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   className: css.action,
                   'aria-label': t('queue.edit'),
-                  title: hasNonText ? t('queue.edit.attachmentsHint') : t('queue.edit'),
+                  title: editInComposer ? t('queue.edit.composerHint') : hasNonText ? t('queue.edit.attachmentsHint') : t('queue.edit'),
                   disabled: busy !== null || moving !== null || drag !== null,
-                  onClick: () => setEditing({ id: row.id, text, original: text, hasNonText }),
+                  onClick: () => {
+                    if (editInComposer) void moveToComposer(row)
+                    else setEditing({ id: row.id, text, original: text, hasNonText })
+                  },
                 }, h(EditIcon)),
                 h('button', {
                   key: 'remove',
@@ -1537,6 +2067,7 @@ window.__ModuleLoader__.load({
             listVisible && rows,
             listVisible && pendingRows,
           ),
+          listVisible && queueMutable && queue.length > 0 && h('p', { className: css.hint }, t('queue.submitFirstHint')),
         ),
         h('span', { className: css.srOnly, role: 'status', 'aria-live': 'polite' }, announcement),
       )
@@ -2738,6 +3269,386 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const APPROVAL_READONLY_BASH = /^\s*(?:Get-ChildItem|gci|ls|dir|Get-Content|gc|cat|type|Select-String|sls|rg|grep|findstr|Get-Item|gi|Test-Path|Get-Process|gps|Get-Service|Get-Date|Get-Location|pwd|whoami|hostname|Get-Command|where\.exe|where|git\s+(?:status|log|show|diff|rev-parse|branch\s+(?:--show-current|--list)|remote\s+-v)|node\s+--version|npm\s+--version|pnpm\s+--version|python\s+--version|pip\s+(?:list|show)|echo|Write-Output|Write-Host)\b/i
+    const APPROVAL_SHELL_OPERATORS = /[;&|><`\n\r]|\$\(/
+    const APPROVAL_DANGEROUS_BASH = /(?:^|[\s;&|()])(?:rm|rmdir|del|erase|rd|ri|Remove-Item|Clear-Content|Set-Content|Add-Content|Out-File|Move-Item|Rename-Item|Copy-Item|New-Item|mv|cp|touch|mkdir|ln|format|diskpart|shutdown|Restart-Computer|Stop-Computer|Stop-Process|Stop-Service|Start-Service|Restart-Service|taskkill|kill|chmod|chown|icacls|takeown|setx|winget|choco|tee)(?=$|[\s;&|()])|\bgit\s+(?:reset|clean|checkout|switch|push|rebase|merge|branch\s+-[dD])\b|\bnpm\s+(?:install|i|uninstall|publish)\b|\bpnpm\s+(?:add|install|remove|publish)\b|\bpip\s+install\b|\breg\s+(?:add|delete)\b|\bInvoke-WebRequest\b|\bInvoke-RestMethod\b|\bcurl\b|\bwget\b/i
+
+    function approvalString(value) {
+      return typeof value === 'string' ? value.trim() : ''
+    }
+
+    function approvalArgsObject(argsRaw) {
+      if (typeof argsRaw !== 'string' || argsRaw.trim() === '') return null
+      try {
+        const parsed = JSON.parse(argsRaw)
+        return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+      } catch {
+        return null
+      }
+    }
+
+    function prettyApprovalArgs(argsRaw) {
+      if (typeof argsRaw !== 'string' || argsRaw.trim() === '') return ''
+      try {
+        return JSON.stringify(JSON.parse(argsRaw), null, 2)
+      } catch {
+        return argsRaw
+      }
+    }
+
+    function clipApprovalText(text, max) {
+      if (typeof text !== 'string') return ''
+      return text.length > max ? `${text.slice(0, max)}\n…` : text
+    }
+
+    function bashApprovalRisk(command) {
+      const text = typeof command === 'string' ? command.trim() : ''
+      if (text === '') return 'unknown'
+      if (APPROVAL_READONLY_BASH.test(text) && !APPROVAL_SHELL_OPERATORS.test(text)) return 'low'
+      if (APPROVAL_DANGEROUS_BASH.test(text)) return 'high'
+      return 'medium'
+    }
+
+    function approvalModeText(mode, t) {
+      if (mode === 'danger-full-access') return t('approval.mode.dangerFullAccess')
+      if (mode === 'workspace-write') return t('approval.mode.workspaceWrite')
+      if (mode === 'read-only') return t('approval.mode.readOnly')
+      return typeof mode === 'string' ? mode : ''
+    }
+
+    function approvalScopeText(mode, t) {
+      if (mode === 'danger-full-access') return t('approval.scope.full')
+      if (mode === 'workspace-write') return t('approval.scope.workspace')
+      if (mode === 'read-only') return t('approval.scope.readonly')
+      return t('approval.scope.generic')
+    }
+
+    /**
+     * Turn one correlated tool call into a plain-language review. The risk values are keyword
+     * hints, never a decision: the native approval card still owns both buttons and the answer.
+     */
+    function describeApprovalCall(toolName, args, argsRaw, t) {
+      const name = typeof toolName === 'string' ? toolName : ''
+      const why = approvalString(args.justification)
+      if (name === 'plugin_manager') {
+        const action = approvalString(args.action)
+        const limit = Number.isInteger(args.limit) && args.limit > 0 ? args.limit : 25
+        const target = approvalString(args.target) || t('approval.targetUnknown')
+        const runtimeVersion = approvalString(args.runtimeVersion) || t('approval.targetUnknown')
+        let actionText
+        let effect
+        let risk = 'medium'
+        let readonly = false
+        switch (action) {
+          case 'list_plugins':
+            actionText = t('approval.pm.listPlugins', { limit })
+            effect = t('approval.pm.effect.list')
+            risk = 'low'
+            readonly = true
+            break
+          case 'list_bundles':
+            actionText = t('approval.pm.listBundles', { limit })
+            effect = t('approval.pm.effect.list')
+            risk = 'low'
+            readonly = true
+            break
+          case 'list_version_exemptions':
+            actionText = t('approval.pm.listExemptions')
+            effect = t('approval.pm.effect.exemptions')
+            risk = 'low'
+            readonly = true
+            break
+          case 'set_plugin':
+            actionText = t(args.enabled === false ? 'approval.pm.setPluginOff' : 'approval.pm.setPluginOn', { target })
+            effect = t('approval.pm.effect.set')
+            break
+          case 'set_bundle':
+            actionText = t(args.enabled === false ? 'approval.pm.setBundleOff' : 'approval.pm.setBundleOn', { target })
+            effect = t('approval.pm.effect.set')
+            break
+          case 'install_bundle':
+            actionText = t('approval.pm.install', { target })
+            effect = t('approval.pm.effect.install')
+            risk = 'high'
+            break
+          case 'remove_bundle':
+            actionText = t('approval.pm.remove', { target })
+            effect = t('approval.pm.effect.remove')
+            break
+          case 'set_version_exemption':
+            actionText = t('approval.pm.setExemption', { target, runtimeVersion })
+            effect = t('approval.pm.effect.exemption')
+            risk = 'high'
+            break
+          default:
+            actionText = t('approval.pm.unknown', { action: action || t('approval.targetUnknown') })
+            effect = t('approval.pm.effect.unknown', { action: action || t('approval.targetUnknown') })
+            break
+        }
+        return { risk, readonly, action: actionText, effect, preview: '', previewLabel: '', why: why === '' ? '' : t('approval.why', { reason: why }) }
+      }
+      if (name === 'bash' || name === 'pwsh') {
+        const command = approvalString(args.command)
+        const risk = bashApprovalRisk(command)
+        const action = t(risk === 'low'
+          ? 'approval.bash.title.readonly'
+          : risk === 'high' ? 'approval.bash.title.high' : 'approval.bash.title')
+        const effect = t(risk === 'low'
+          ? 'approval.bash.detail.readonly'
+          : risk === 'high' ? 'approval.bash.detail.high' : 'approval.bash.detail.write')
+        const notes = []
+        if (why !== '') notes.push(t('approval.why', { reason: why }))
+        const description = approvalString(args.description)
+        if (description !== '') notes.push(t('approval.note', { text: description }))
+        return {
+          risk,
+          readonly: risk === 'low',
+          action,
+          effect,
+          preview: clipApprovalText(command, 4000),
+          previewLabel: t('approval.preview.command'),
+          why: notes.join(' '),
+        }
+      }
+      if (name === 'write' || name === 'edit' || name === 'read' || name === 'read_file') {
+        const path = approvalString(args.file_path) || approvalString(args.path) || approvalString(args.target) || t('approval.targetUnknown')
+        const key = name === 'write' ? 'write' : name === 'edit' ? 'edit' : 'read'
+        const risk = key === 'read' ? 'low' : 'medium'
+        return {
+          risk,
+          readonly: key === 'read',
+          action: t(`approval.file.${key}`, { path }),
+          effect: t(`approval.file.${key}.detail`),
+          preview: '',
+          previewLabel: '',
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'apply_patch') {
+        const patch = approvalString(args.patch) || approvalString(args.input) || (typeof argsRaw === 'string' ? argsRaw : '')
+        return {
+          risk: 'medium',
+          readonly: false,
+          action: t('approval.file.patch'),
+          effect: t('approval.file.patch.detail'),
+          preview: clipApprovalText(patch, 4000),
+          previewLabel: t('approval.preview.patch'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'terminal_send') {
+        const text = approvalString(args.text)
+        return {
+          risk: 'medium',
+          readonly: false,
+          action: t('approval.terminal.title'),
+          effect: t('approval.terminal.detail'),
+          preview: clipApprovalText(text, 4000),
+          previewLabel: t('approval.preview.input'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      const pretty = prettyApprovalArgs(argsRaw)
+      return {
+        risk: 'unknown',
+        readonly: false,
+        action: t('approval.tool.generic', { tool: name || 'tool' }),
+        effect: t('approval.tool.genericDetail'),
+        preview: clipApprovalText(pretty, 4000),
+        previewLabel: t('approval.preview.args'),
+        why: why === '' ? '' : t('approval.why', { reason: why }),
+      }
+    }
+
+    function approvalCallRoot(snapshot, callId) {
+      for (const node of snapshot.nodes.values()) {
+        const root = node.kind === 'tool-call' ? node.data.root : undefined
+        if (root !== undefined && root.callId === callId && !('kind' in root) && root.phase === 'start') return root
+      }
+      return undefined
+    }
+
+    function ApprovalReviewControl({ t, loadApprovalReviewSettings, saveApprovalReviewSettings }) {
+      const [status, setStatus] = useState('loading')
+      const [value, setValue] = useState(true)
+      const [loadError, setLoadError] = useState('')
+      const [saveError, setSaveError] = useState('')
+      const [saving, setSaving] = useState(false)
+      const inputId = useId()
+      const descId = useId()
+      const loaderRef = useRef(loadApprovalReviewSettings)
+      loaderRef.current = loadApprovalReviewSettings
+      const saverRef = useRef(saveApprovalReviewSettings)
+      saverRef.current = saveApprovalReviewSettings
+
+      const load = useCallback(() => {
+        let active = true
+        setStatus('loading')
+        setLoadError('')
+        setSaveError('')
+        Promise.resolve(loaderRef.current()).then(
+          (next) => {
+            if (!active) return
+            setValue(next?.autoAllowReadOnly !== false)
+            setStatus('ready')
+          },
+          (failure) => {
+            if (!active) return
+            setLoadError(errorMessageOf(failure))
+            setStatus('loadError')
+          },
+        )
+        return () => { active = false }
+      }, [])
+
+      useEffect(() => load(), [load])
+
+      const save = useCallback(async (nextValue) => {
+        if (saving) return
+        setSaving(true)
+        setSaveError('')
+        try {
+          const next = await saverRef.current(nextValue)
+          setValue(next?.autoAllowReadOnly !== false)
+          setStatus('ready')
+        } catch (failure) {
+          setSaveError(errorMessageOf(failure))
+        } finally {
+          setSaving(false)
+        }
+      }, [saving])
+
+      const style = h('style', null, CSS)
+      const title = h('div', { className: pc.title }, t('approvalSetting.title'))
+      const description = t('approvalSetting.description')
+      if (status === 'loading') {
+        return h(React.Fragment, null, style,
+          h('div', { className: pc.row },
+            h('div', { className: pc.text }, title, h('p', { className: pc.desc }, description)),
+            h('span', { className: arc.settingState }, t('approvalSetting.loading')),
+          ),
+        )
+      }
+      if (status === 'loadError') {
+        const detail = loadError === '' ? t('approvalSetting.loadFailed', { message: '' }) : t('approvalSetting.loadFailed', { message: loadError })
+        return h(React.Fragment, null, style,
+          h('div', { className: pc.row },
+            h('div', { className: pc.text }, title, h('p', { className: pc.desc, role: 'alert' }, detail)),
+            h('button', { type: 'button', className: pc.button, onClick: load }, t('approvalSetting.retry')),
+          ),
+        )
+      }
+      return h(React.Fragment, null, style,
+        h('div', { className: pc.row },
+          h('div', { className: pc.text },
+            title,
+            h('p', { id: descId, className: pc.desc }, description),
+            h('p', { className: pc.hint }, value ? t('approvalSetting.onHint') : t('approvalSetting.offHint')),
+          ),
+          h('label', { className: arc.settingSwitch, htmlFor: inputId },
+            h('input', {
+              id: inputId,
+              type: 'checkbox',
+              role: 'switch',
+              checked: value,
+              disabled: saving,
+              'aria-label': t('approvalSetting.switchLabel'),
+              'aria-describedby': descId,
+              onChange(event) { void save(event.currentTarget.checked) },
+            }),
+            h('span', null, saving ? t('approvalSetting.saving') : (value ? t('approvalSetting.on') : t('approvalSetting.off'))),
+          ),
+        ),
+        saveError === '' ? null : h('p', { className: `${pc.error} ${pc.inlineError}`, role: 'alert' },
+          t('approvalSetting.saveFailed', { message: saveError }),
+        ),
+      )
+    }
+
+    function QueueReorderBundleConfig(props) {
+      return h(React.Fragment, null,
+        h(DefaultPermissionControl, props),
+        h(ApprovalReviewControl, props),
+      )
+    }
+
+    function ApprovalReviewDetail({ callId, useChat, t }) {
+      const toolName = useChat(snapshot => approvalCallRoot(snapshot, callId)?.name)
+      const argsRaw = useChat(snapshot => approvalCallRoot(snapshot, callId)?.argsRaw)
+      const style = h('style', null, CSS)
+      const args = approvalArgsObject(argsRaw)
+      if (args === null) {
+        return h(React.Fragment, null, style,
+          h('div', { className: arc.root, 'data-approval-review': 'pending' },
+            h('p', { className: arc.pending }, t('approval.unavailable')),
+          ),
+        )
+      }
+      // plugin_manager always asks DSH for danger-full-access for this one call; its tool
+      // schema has no sandbox_permissions field, so recover that fact from the tool identity.
+      const mode = approvalString(args.sandbox_permissions) || (toolName === 'plugin_manager' ? 'danger-full-access' : '')
+      const view = describeApprovalCall(toolName, args, argsRaw, t)
+      const modeLabel = approvalModeText(mode, t)
+      const riskClass = view.risk === 'low' ? arc.riskLow
+        : view.risk === 'medium' ? arc.riskMedium
+          : view.risk === 'high' ? arc.riskHigh : arc.riskUnknown
+      const pretty = prettyApprovalArgs(argsRaw)
+      const rawRows = [
+        h('div', { key: 'tool' },
+          h('span', { className: arc.rawLabel }, t('approval.raw.tool')),
+          h('span', null, toolName || 'tool'),
+        ),
+        h('div', { key: 'args' },
+          h('span', { className: arc.rawLabel }, t('approval.raw.args')),
+          h('pre', { className: arc.rawPre }, clipApprovalText(pretty, 8000) || t('approval.noArgs')),
+        ),
+      ]
+      if (view.why !== '') {
+        rawRows.push(h('div', { key: 'why' },
+          h('span', { className: arc.rawLabel }, t('approval.raw.why')),
+          h('span', null, view.why),
+        ))
+      }
+      return h(React.Fragment, null, style,
+        h('div', {
+          className: arc.root,
+          'data-approval-review': view.risk,
+          'data-approval-tool': toolName || '',
+        },
+          h('div', { className: arc.tags },
+            h('span', { className: `${arc.badge} ${riskClass}` },
+              h('span', { className: arc.dot, 'aria-hidden': 'true' }),
+              t(`approval.risk.${view.risk}`),
+            ),
+            view.readonly ? h('span', { className: arc.chip }, t('approval.readonly')) : null,
+            modeLabel === '' ? null : h('span', { className: `${arc.chip} ${arc.mode}` }, t('approval.modeChip', { mode: modeLabel })),
+          ),
+          h('div', { className: arc.block },
+            h('div', { className: arc.kicker }, t('approval.section.action')),
+            h('div', { className: arc.action }, view.action),
+            h('p', { className: arc.effect }, view.effect),
+          ),
+          view.preview === '' ? null : h('div', { className: arc.block },
+            h('div', { className: arc.kicker }, view.previewLabel || t('approval.section.preview')),
+            h('pre', { className: arc.preview }, view.preview),
+          ),
+          !view.readonly && view.why !== '' ? h('p', { className: arc.meta }, view.why) : null,
+          h('div', { className: arc.scope },
+            h('div', { className: arc.scopeTitle }, t('approval.section.scope')),
+            h('p', { className: arc.scopeText }, approvalScopeText(mode, t)),
+            h('p', { className: arc.next }, t('approval.next')),
+          ),
+          h('details', { className: arc.raw },
+            // The native approval card treats plain Enter as "allow". Declaring the button
+            // role keeps Enter on this disclosure local (the browser toggles it) instead of
+            // accidentally approving the pending request.
+            h('summary', { role: 'button' }, t('approval.raw')),
+            h('div', { className: arc.rawBody }, rawRows),
+          ),
+        ),
+      )
+    }
+
     function SearchTrigger({ t }) {
       return h('button', {
         type: 'button',
@@ -2763,6 +3674,11 @@ window.__ModuleLoader__.load({
           loadDefaultPermission: async () => remoteValue(await queueRemote.getDefaultPermission(), 'load default permission'),
           saveDefaultPermission: async value => remoteValue(await queueRemote.setDefaultPermission({ value }), 'save default permission'),
         })
+        const approvalReviewInjected = () => ({
+          loadApprovalReviewSettings: async () => remoteValue(await queueRemote.getApprovalReviewSettings(), 'load approval review settings'),
+          saveApprovalReviewSettings: async value => remoteValue(await queueRemote.setApprovalReviewSettings({ autoAllowReadOnly: value }), 'save approval review settings'),
+        })
+        const bundleConfigInjected = () => ({ ...defaultPermissionInjected(), ...approvalReviewInjected() })
         const workspaceModelInjected = () => ({
           loadWorkspaceModel: async workspaceId => remoteValue(
             await queueRemote.getWorkspaceDefaultModel({ workspaceId }),
@@ -2801,12 +3717,19 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: defaultPermissionInjected,
         }, DefaultPermissionControl))
+        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+          name: 'settings.general.group.display.item',
+          id: 'queue-reorder-approval-review',
+          order: 2,
+          locale: NS,
+          inject: approvalReviewInjected,
+        }, ApprovalReviewControl))
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
           key: PACKAGE,
           locale: NS,
-          inject: defaultPermissionInjected,
-        }, DefaultPermissionControl))
+          inject: bundleConfigInjected,
+        }, QueueReorderBundleConfig))
         ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
           name: 'conversation.input.dock',
           id: 'queue',
@@ -2827,6 +3750,30 @@ window.__ModuleLoader__.load({
                 return binding !== undefined
                   && conversation.input.requestDraftInitialization(binding, { prompt: text, whenDraftExists: 'append' }) === 'applied'
               },
+              prepareQueueDraft: async (content) => {
+                const binding = ctx.sessions.binding(sessionId)
+                if (binding === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no binding`)
+                const files = []
+                for (const { type, attachment } of queueAttachments(content)) {
+                  if (type === 'image') {
+                    const result = await binding.session.readAttachment(attachment)
+                    if (result?.ok !== true) {
+                      throw new Error(`queue-reorder: image attachment read failed: ${result?.error?.code ?? 'unknown'}: ${result?.error?.message ?? ''}`)
+                    }
+                    files.push(new File([result.value.data], attachment.name || 'image', { type: attachment.mediaType }))
+                  } else {
+                    const result = remoteValue(await queueRemote.readFileAttachment({ sessionId, attachment }), 'read file attachment')
+                    files.push(new File([decodeBase64Bytes(result.data)], attachment.name, { type: '' }))
+                  }
+                }
+                const uploadImages = binding.session.getSnapshot().subagent === null
+                const drafts = conversation.createDrafts(sessionId, files, uploadImages)
+                return {
+                  text: extractText(content),
+                  ids: drafts.map(draft => draft.id),
+                  release: () => { conversation.releaseDraftAttachments(drafts) },
+                }
+              },
               moveQueueItem: async (itemId, toIndex) => {
                 remoteValue(await queueRemote.move({ sessionId, itemId, toIndex }), 'reorder')
               },
@@ -2835,6 +3782,9 @@ window.__ModuleLoader__.load({
               },
               steerQueueItem: async (itemId) => {
                 remoteValue(await queueRemote.steer({ sessionId, itemId }), 'steer')
+              },
+              submitFirstQueueItem: async () => {
+                return remoteValue(await queueRemote.submitFirst({ sessionId }), 'submit first')
               },
             }
           },
@@ -2897,12 +3847,18 @@ window.__ModuleLoader__.load({
           order: 79,
           locale: NS,
         }, SearchTrigger))
+        ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({
+          name: 'conversation.approval.detail',
+          priority: -1,
+          locale: NS,
+        }, ApprovalReviewDetail))
       })
     }
 
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer },
     }
   },
 })

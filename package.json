@@ -1,8 +1,19 @@
 {
   "name": "dsh-queue-reorder",
-  "version": "1.2.1",
-  "private": true,
-  "description": "DSH better tools: queue drag reorder and image-safe editing, session search (session, project, all), reusable prompt macros, active-objective guard, new-session default permission (including Auto review), and a defensive security wording prompt.",
+  "version": "1.3.0",
+  "description": "DSH better tools: queue drag reorder, double-Enter submit of the first queued message, image-safe editing, session search, prompt macros, active-objective guard, new-session default permission, readable approval cards with risk hints and automatic read-only plugin listing grants, and defensive security wording.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xidear/dsh-queue-reorder.git"
+  },
+  "homepage": "https://github.com/xidear/dsh-queue-reorder#readme",
+  "bugs": {
+    "url": "https://github.com/xidear/dsh-queue-reorder/issues"
+  },
+  "scripts": {
+    "test": "node test/plugin.test.mjs"
+  },
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -25,7 +36,9 @@
   },
   "keywords": [
     "dsh-plugin",
-    "deepseek-harness"
+    "deepseek-harness",
+    "queue",
+    "prompt-queue"
   ],
   "dsh": {
     "bundle": {

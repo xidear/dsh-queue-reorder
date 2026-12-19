@@ -83,6 +83,57 @@ export function createQueueSteerRequestSchema() {
   }
 }
 
+export function createQueueSubmitFirstRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: submitFirst request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId') throw new TypeError(`queueReorder: unexpected submitFirst request field "${key}"`)
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: sessionId must be a non-empty string')
+      }
+      return { sessionId: value.sessionId }
+    },
+  }
+}
+
+export function createReadFileAttachmentRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: read file attachment request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'attachment') {
+          throw new TypeError(`queueReorder: unexpected read file attachment request field "${key}"`)
+        }
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: sessionId must be a non-empty string')
+      }
+      const attachment = value.attachment
+      if (!isRecord(attachment)) throw new TypeError('queueReorder: read file attachment must be an object')
+      for (const key of Object.keys(attachment)) {
+        if (key !== 'attachmentId' && key !== 'name' && key !== 'bytes') {
+          throw new TypeError(`queueReorder: unexpected file attachment field "${key}"`)
+        }
+      }
+      if (typeof attachment.attachmentId !== 'string' || attachment.attachmentId.length === 0) {
+        throw new TypeError('queueReorder: file attachment id must be a non-empty string')
+      }
+      if (typeof attachment.name !== 'string' || attachment.name.length === 0) {
+        throw new TypeError('queueReorder: file attachment name must be a non-empty string')
+      }
+      if (!Number.isSafeInteger(attachment.bytes) || attachment.bytes < 0) {
+        throw new TypeError('queueReorder: file attachment bytes must be a non-negative safe integer')
+      }
+      return {
+        sessionId: value.sessionId,
+        attachment: { attachmentId: attachment.attachmentId, name: attachment.name, bytes: attachment.bytes },
+      }
+    },
+  }
+}
+
 export function createMacroSaveRequestSchema() {
   return {
     parse(value) {
@@ -229,6 +280,73 @@ const steerResultCodec = Object.freeze({
   create: createQueueEditResultSchema,
 })
 
+const submitFirstRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueSubmitFirstRequest',
+  description: 'Session whose first pending next-turn message should be submitted now.',
+  create: createQueueSubmitFirstRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+    },
+    required: ['sessionId'],
+    additionalProperties: false,
+  },
+})
+
+const submitFirstResultCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueSubmitFirstResult',
+  description: 'Whether the head of the pending queue was submitted to the session.',
+  create: createQueueEditResultSchema,
+})
+
+const readFileAttachmentRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueReadFileAttachmentRequest',
+  description: 'Session and durable file attachment reference whose stored bytes should be read.',
+  create: createReadFileAttachmentRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      attachment: {
+        type: 'object',
+        properties: {
+          attachmentId: { type: 'string', minLength: 1 },
+          name: { type: 'string', minLength: 1 },
+          bytes: { type: 'integer', minimum: 0 },
+        },
+        required: ['attachmentId', 'name', 'bytes'],
+        additionalProperties: false,
+      },
+    },
+    required: ['sessionId', 'attachment'],
+    additionalProperties: false,
+  },
+})
+
+const readFileAttachmentResultCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueReadFileAttachmentResult',
+  description: 'Base64-encoded bytes of a stored file attachment.',
+  create: () => ({
+    parse(value) {
+      if (!isRecord(value) || typeof value.data !== 'string') {
+        throw new TypeError('queueReorder: read file attachment result must contain base64 data')
+      }
+      return { data: value.data }
+    },
+  }),
+  jsonSchema: {
+    type: 'object',
+    properties: { data: { type: 'string' } },
+    required: ['data'],
+    additionalProperties: false,
+  },
+})
+
 export const QUEUE_REORDER_DESCRIPTOR = Object.freeze({
   id: `${QUEUE_REORDER_PACKAGE}#${QUEUE_REORDER_ENDPOINT}`,
   service: QUEUE_REORDER_SERVICE,
@@ -288,6 +406,44 @@ export const QUEUE_STEER_DESCRIPTOR = Object.freeze({
   }],
   cancellation: { parameter: 'signal' },
   result: steerResultCodec,
+})
+
+export const QUEUE_SUBMIT_FIRST_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/submitFirst`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'submitFirst',
+  description: 'Submit the first pending next-turn message to the session now: start a turn when idle or steer when running, leaving the rest queued.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Session whose first pending next-turn message should be submitted now.',
+    wire: 'request',
+    source: 'json',
+    codec: submitFirstRequestCodec,
+    strictCodec: submitFirstRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: submitFirstResultCodec,
+})
+
+export const QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/readFileAttachment`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'readFileAttachment',
+  description: 'Read the stored bytes of a durable file attachment so a queued message can be returned to the composer with all of its files.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Session and durable file attachment reference to read.',
+    wire: 'request',
+    source: 'json',
+    codec: readFileAttachmentRequestCodec,
+    strictCodec: readFileAttachmentRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: readFileAttachmentResultCodec,
 })
 
 const macroSaveRequestCodec = Object.freeze({
@@ -633,6 +789,64 @@ export const DEFAULT_PERMISSION_SET_DESCRIPTOR = Object.freeze({
   result: macroResultCodec('DefaultPermissionState'),
 })
 
+export function createApprovalReviewSettingsRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: approval review settings request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'autoAllowReadOnly') throw new TypeError(`queueReorder: unexpected approval review settings field "${key}"`)
+      }
+      if (typeof value.autoAllowReadOnly !== 'boolean') {
+        throw new TypeError('queueReorder: autoAllowReadOnly must be a boolean')
+      }
+      return { autoAllowReadOnly: value.autoAllowReadOnly }
+    },
+  }
+}
+
+const approvalReviewSettingsRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#ApprovalReviewSettingsRequest',
+  description: 'Whether a read-only plugin-manager listing escalation is granted automatically without showing the approval card.',
+  create: createApprovalReviewSettingsRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: { autoAllowReadOnly: { type: 'boolean' } },
+    required: ['autoAllowReadOnly'],
+    additionalProperties: false,
+  },
+})
+
+export const APPROVAL_REVIEW_GET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getApprovalReviewSettings`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getApprovalReviewSettings',
+  description: 'Read the effective approval-review setting, including conservative fallback for a malformed settings file.',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: macroResultCodec('ApprovalReviewSettings'),
+})
+
+export const APPROVAL_REVIEW_SET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/setApprovalReviewSettings`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'setApprovalReviewSettings',
+  description: 'Persist whether read-only plugin-manager listings are automatically granted once without showing an approval card.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Approval-review switch to persist.',
+    wire: 'request',
+    source: 'json',
+    codec: approvalReviewSettingsRequestCodec,
+    strictCodec: approvalReviewSettingsRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: macroResultCodec('ApprovalReviewSettings'),
+})
+
 const workspaceModelGetRequestCodec = Object.freeze({
   mode: 'strict',
   typeSymbol: 'dsh-queue-reorder#WorkspaceModelGetRequest',
@@ -731,6 +945,10 @@ export const TYPERT = {
       DEFAULT_PERMISSION_SET_DESCRIPTOR,
       WORKSPACE_MODEL_GET_DESCRIPTOR,
       WORKSPACE_MODEL_SET_DESCRIPTOR,
+      QUEUE_SUBMIT_FIRST_DESCRIPTOR,
+      APPROVAL_REVIEW_GET_DESCRIPTOR,
+      APPROVAL_REVIEW_SET_DESCRIPTOR,
+      QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
     ]
   },
   model: { services: [], events: [], objects: [] },

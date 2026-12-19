@@ -1,6 +1,8 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息拖动排序、保留图片/文件的文字编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）和防御级“破甲”提示。
+DSH 增强插件：排队消息拖动排序、空输入框连按两次 `Enter` 提交队首、保留图片/文件的文字编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与只读插件列表自动放行，和防御级“破甲”提示。
+
+开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
 ## 启用
 
@@ -18,6 +20,16 @@ DSH 增强插件：排队消息拖动排序、保留图片/文件的文字编辑
 - 只重排 `next-turn` 队列中已经由 Host 确认的排队消息；尚在“发送中…”的本地回显会在 Host 接收后出现手柄。
 - 重排通过一次 `agent/inbox/spliced` 持久事件完成，保留原消息的 ID、文本、附件和来源，不会重新发送消息。
 - 拖动时立即预览新顺序；保存失败会回滚并显示错误提示；每次移动后有读屏实时区域播报新位置。
+
+### 空输入框连按两次 `Enter` 提交队首
+
+1. 在有排队消息时保持当前会话输入框为空，连续按两次 `Enter`（两次普通按键间隔不超过 600ms），即可把队列第一条立即提交进当前会话。
+2. 运行中：队首走“插话发送”路径，在下一个步骤边界进入当前回合；其余排队消息留在队列里，随后按原顺序继续。
+3. 空闲、刚点过 Stop 或重启后仍有排队消息：队首会开启一个新回合；剩余项会暂时让出队首位置并在队首被领取后原样放回，所以第一个步骤只领取队首，不会误把第二条一起带进本轮。
+4. 手势只作用于真实获得焦点的空输入框（无文字、无附件、非输入法组词、无修饰键、非长按重复），且要求至少有一条 Host 已确认的排队消息；“发送中…”本地回显本身不会触发。命令菜单打开时仍由原生菜单处理 `Enter`。
+5. 原生 `Cmd/Ctrl+Enter` 行为不变（运行中把所有排队消息一起插话发送）；队列下方的提示文案会显示“空输入框连按两次 Enter，提交队首消息”。
+
+底层新增 Host `queueReorder/submitFirst` 方法（请求体仅 `{ sessionId }`）：在 Host 侧原子读取 `next-turn` 队首、移出并立即提交，不依赖客户端猜测队首 ID。
 
 ## 2. 编辑带图片或文件的排队消息
 
@@ -101,9 +113,25 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 
 链接目标和图片目标都遵循同一规则。该提示只影响之后生成的 Markdown 链接，不改写历史消息、合法 URL 或命令示例。
 
+## 11. 审批增强：看得懂、能区分轻重的放行
+
+原生审批卡把 `允许本次操作使用 danger-full-access 权限：plugin_manager {"action":"list_plugins","limit":100}. Profile changes persist across sessions; installed Host code runs outside the workspace sandbox.` 整段显示成一行，普通用户看不出实际要做什么，往往只能盲点“允许一次”。本插件不改变 DSH 的审批策略或授权语义，只在两处增强：
+
+1. **人话标题**：Host 在 `approval/request` 上以前置监听补全 `displayReason`。沙箱升权请求的标题变为“允许这次「列出已安装的插件」使用完全访问权限？”；会按 `plugin_manager` 的实际 action、`bash`/`pwsh`、文件读写等工具生成中英文标题。传给模型和审计日志的原始 `reason` 不变；非沙箱升权（如 Auto review 的 `ask`）不接管。
+2. **结构化审阅卡**：Client 以 `priority: -1` 注册 `conversation.approval.detail`，覆盖原生只显示 shell 命令的详情。卡片现在包括：
+   - 风险徽标与标签：低风险 / 需留意 / 高风险 / 请核对，只读，及本次申请的权限（完全访问 / 工作区写入等）；
+   - “这次要做什么”：按 `plugin_manager` 的 action、`bash`/`pwsh` 命令、`write`/`edit`/`apply_patch`、`terminal_send` 等把参数翻成动作与影响；
+   - “实际内容”：命令原文、补丁或要输入终端的文字；
+   - “这次放行什么”：明确只影响本次调用、可以读写工作区外文件（完全访问时），不改变当前会话权限模式；并说明拒绝的后果；
+   - “技术详情”：可展开查看工具名、原始 JSON 参数和工具给出的理由。`<summary>` 声明为按钮，按 `Enter` 只会展开详情而不会误触原生“允许”快捷键。
+   - 风险是根据动作类型与命令关键词给出的提示，不代替你的判断，也不会自动决定（自动放行见下条）。
+3. **只读插件列表自动放行一次**：`plugin_manager` 的 `list_plugins`、`list_bundles`、`list_version_exemptions` 只读动作如果是在走沙箱升权审批（`reason` 为 `escalate sandbox to ...`），且对应 `tool/call` 也是 `plugin_manager`，Host 前置监听直接返回 `allowed-once`，不再弹无意义的卡片。仍然经过 `ctx.approval.request`：日志照旧写 `approval/asked` + `approval/decided`（`allowed-once`），`approval` 策略 `never` 仍先于监听器拒绝。Auto review 的 `ask` 不匹配 `escalate sandbox to`，因此不被自动放行。
+   - 关闭方法：在 `$DSH_HOME/better-tools/approval-review.json` 写入 `{"autoAllowReadOnly": false}`。每次审批时读取，改后立即生效、无需重启；文件不存在或格式错误时默认开启。关闭后只读列表仍会显示上面的增强审阅卡。
+4. **保留原生回答语义**：不替换 `conversation.approval.card` Factory，保留原来的“拒绝 / 允许一次”、`Enter` 允许、`Esc` 拒绝、一次性授权、按钮禁用与竞态处理（仍由原生 UI 拥有）；插件只渲染详情，不参与作答。
+
 ## 兼容性
 
-针对 DSH `0.3.0-rc.4` 的 `conversation.input.dock`/`conversation.input.left` 槽位、`ctx.remote.$mount`、Typert Host 清单、`sessionQuery` 与会话日志事件编写。声明的最低版本为 `^0.3.0-rc.4`。
+针对 DSH `0.3.0-rc.4` 的 `conversation.input.dock`/`conversation.input.left`/`conversation.approval.detail` 槽位、`approval/request` 事件、`ctx.remote.$mount`、Typert Host 清单、`sessionQuery` 与会话日志事件编写。声明的最低版本为 `^0.3.0-rc.4`。
 
 ## 开发与测试
 
@@ -111,6 +139,12 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 node --test test/*.test.mjs
 ```
 
-测试覆盖：原语 splice 全范围、移动/编辑/steer、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本。
+测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-approval-ui.mjs` 通过真实 Web 页面验证审批卡与自动放行。
+
+当前单元测试 38 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
+
+## 开源许可
+
+本项目以 [MIT License](LICENSE) 开源，欢迎提交 Issue 与 Pull Request。

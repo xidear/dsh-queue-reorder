@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -51,6 +52,38 @@ function assertEditRequest(request) {
   }
 }
 
+function assertReadFileAttachmentRequest(request) {
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+    throw new TypeError('queueReorder: read file attachment request must be an object')
+  }
+  for (const key of Object.keys(request)) {
+    if (key !== 'sessionId' && key !== 'attachment') {
+      throw new TypeError(`queueReorder: unexpected read file attachment request field "${key}"`)
+    }
+  }
+  if (typeof request.sessionId !== 'string' || request.sessionId.length === 0) {
+    throw new TypeError('queueReorder: sessionId must be a non-empty string')
+  }
+  const attachment = request.attachment
+  if (attachment === null || typeof attachment !== 'object' || Array.isArray(attachment)) {
+    throw new TypeError('queueReorder: read file attachment must be an object')
+  }
+  for (const key of Object.keys(attachment)) {
+    if (key !== 'attachmentId' && key !== 'name' && key !== 'bytes') {
+      throw new TypeError(`queueReorder: unexpected file attachment field "${key}"`)
+    }
+  }
+  if (typeof attachment.attachmentId !== 'string' || attachment.attachmentId.length === 0) {
+    throw new TypeError('queueReorder: file attachment id must be a non-empty string')
+  }
+  if (typeof attachment.name !== 'string' || attachment.name.length === 0) {
+    throw new TypeError('queueReorder: file attachment name must be a non-empty string')
+  }
+  if (!Number.isSafeInteger(attachment.bytes) || attachment.bytes < 0) {
+    throw new TypeError('queueReorder: file attachment bytes must be a non-negative safe integer')
+  }
+}
+
 function assertSteerRequest(request) {
   if (request === null || typeof request !== 'object' || Array.isArray(request)) {
     throw new TypeError('queueReorder: steer request must be an object')
@@ -65,6 +98,20 @@ function assertSteerRequest(request) {
   }
   if (typeof request.itemId !== 'string' || request.itemId.length === 0) {
     throw new TypeError('queueReorder: itemId must be a non-empty string')
+  }
+}
+
+function assertSubmitFirstRequest(request) {
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+    throw new TypeError('queueReorder: submitFirst request must be an object')
+  }
+  for (const key of Object.keys(request)) {
+    if (key !== 'sessionId') {
+      throw new TypeError(`queueReorder: unexpected submitFirst request field "${key}"`)
+    }
+  }
+  if (typeof request.sessionId !== 'string' || request.sessionId.length === 0) {
+    throw new TypeError('queueReorder: sessionId must be a non-empty string')
   }
 }
 
@@ -437,11 +484,13 @@ export function createQueueReorderService(ctx, options = {}) {
   const macrosFile = options.macrosFile ?? defaultMacrosFile()
   const defaultPermissionFile = options.defaultPermissionFile ?? defaultDefaultPermissionFile()
   const workspaceModelsFile = options.workspaceModelsFile ?? defaultWorkspaceModelsFile()
+  const approvalReviewFile = options.approvalReviewFile ?? defaultApprovalReviewFile()
   let macrosCache
   let macroQueue = Promise.resolve()
   let permissionQueue = Promise.resolve()
   let defaultPermission = ''
   let workspaceModelQueue = Promise.resolve()
+  let approvalReviewQueue = Promise.resolve()
   let workspaceModels = {}
 
   try {
@@ -475,6 +524,12 @@ export function createQueueReorderService(ctx, options = {}) {
   const runWorkspaceModelOperation = (operation) => {
     const next = workspaceModelQueue.then(operation, operation)
     workspaceModelQueue = next.then(() => undefined, () => undefined)
+    return next
+  }
+
+  const runApprovalReviewOperation = (operation) => {
+    const next = approvalReviewQueue.then(operation, operation)
+    approvalReviewQueue = next.then(() => undefined, () => undefined)
     return next
   }
 
@@ -752,6 +807,25 @@ export function createQueueReorderService(ctx, options = {}) {
       if (replaced === false) throw new Error('queueReorder: queued message is no longer pending')
       return { accepted: true }
     },
+    async readFileAttachment(request, signal) {
+      assertReadFileAttachmentRequest(request)
+      signal?.throwIfAborted()
+      const attachments = ctx.get('attachments')
+      if (attachments === undefined || typeof attachments.readFileStream !== 'function') {
+        throw new Error('queueReorder: attachment storage cannot read files')
+      }
+      const chunks = []
+      let bytes = 0
+      for await (const chunk of attachments.readFileStream(request.attachment, signal)) {
+        const buffer = Buffer.from(chunk)
+        chunks.push(buffer)
+        bytes += buffer.byteLength
+      }
+      if (bytes !== request.attachment.bytes) {
+        throw new Error('queueReorder: file attachment byte length did not match its reference')
+      }
+      return { data: Buffer.concat(chunks, bytes).toString('base64') }
+    },
     async steer(request, signal) {
       assertSteerRequest(request)
       signal?.throwIfAborted()
@@ -769,6 +843,50 @@ export function createQueueReorderService(ctx, options = {}) {
       const parked = agent.inbox.nextTurn.findIndex(candidate => candidate.id === request.itemId)
       if (parked > 0) {
         agent.session.append('agent/inbox/spliced', reorderSplice(agent.inbox.nextTurn, parked, 0))
+      }
+      return { accepted: true }
+    },
+    async submitFirst(request, signal) {
+      assertSubmitFirstRequest(request)
+      signal?.throwIfAborted()
+      const found = await ctx.sessionController.resolveAgent(request.sessionId)
+      if (found.error !== undefined) throw found.error
+      signal?.throwIfAborted()
+      const agent = found.agent
+      const queue = agent.inbox.nextTurn
+      const message = queue[0]
+      if (message === undefined) throw new Error('queueReorder: the pending queue is empty')
+      const rest = queue.slice(1)
+      const removed = agent.inbox.remove(message.id)
+      if (removed === false) throw new Error('queueReorder: queued message is no longer pending')
+      if (agent.status === 'running') {
+        agent.steer(message)
+        const parked = agent.inbox.nextTurn.findIndex(candidate => candidate.id === message.id)
+        if (parked > 0) {
+          agent.session.append('agent/inbox/spliced', reorderSplice(agent.inbox.nextTurn, parked, 0))
+        }
+      } else {
+        // followup() wakes synchronously, and that first claim takes the head of
+        // next-turn. Park the remaining rows with direct durable splices (not
+        // removals, which would emit discarded events) so the chosen head is
+        // claimed alone. Put them back behind it, or at the front if the wake
+        // already claimed the head.
+        if (rest.length > 0) {
+          agent.session.append('agent/inbox/spliced', {
+            target: 'next-turn', start: 0, removedCount: rest.length, inserted: [], outcome: 'canceled',
+          })
+        }
+        try {
+          agent.followup(message)
+        } finally {
+          const pending = agent.inbox.nextTurn
+          const position = pending.findIndex(candidate => candidate.id === message.id)
+          if (rest.length > 0) {
+            agent.session.append('agent/inbox/spliced', {
+              target: 'next-turn', start: position === -1 ? 0 : position + 1, removedCount: 0, inserted: rest, outcome: 'canceled',
+            })
+          }
+        }
       }
       return { accepted: true }
     },
@@ -905,6 +1023,22 @@ export function createQueueReorderService(ctx, options = {}) {
         return writeDefaultPermission(request.value)
       })
     },
+    getApprovalReviewSettings() {
+      const settings = readApprovalReviewSettings(approvalReviewFile)
+      return { autoAllowReadOnly: settings.autoAllowReadOnly }
+    },
+    async setApprovalReviewSettings(request, signal) {
+      assertApprovalReviewSettingsRequest(request)
+      signal?.throwIfAborted()
+      return runApprovalReviewOperation(async () => {
+        signal?.throwIfAborted()
+        await mkdir(path.dirname(approvalReviewFile), { recursive: true })
+        const temporary = `${approvalReviewFile}.${process.pid}.${randomUUID()}.tmp`
+        await writeFile(temporary, JSON.stringify({ version: 1, autoAllowReadOnly: request.autoAllowReadOnly }, null, 2), 'utf8')
+        await rename(temporary, approvalReviewFile)
+        return { autoAllowReadOnly: request.autoAllowReadOnly }
+      })
+    },
     applyDefaultPermission(agent) {
       return applyBlankSessionPermission(agent)
     },
@@ -980,10 +1114,183 @@ export function installInboxPreservation(agent) {
   return true
 }
 
+const PLUGIN_MANAGER_READONLY_ACTIONS = new Set(['list_plugins', 'list_bundles', 'list_version_exemptions'])
+
+function approvalArgs(argsRaw) {
+  if (typeof argsRaw !== 'string' || argsRaw.trim() === '') return undefined
+  try {
+    const parsed = JSON.parse(argsRaw)
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function approvalModeLabel(mode, locale = 'zh') {
+  if (mode === 'danger-full-access') return locale === 'zh' ? '完全访问' : 'Full access'
+  if (mode === 'workspace-write') return locale === 'zh' ? '工作区写入' : 'Workspace write'
+  if (mode === 'read-only') return locale === 'zh' ? '只读' : 'Read-only'
+  return typeof mode === 'string' && mode.length > 0 ? mode : (locale === 'zh' ? '所申请的' : 'the requested')
+}
+
+/**
+ * Name the action of one approval request in plain language without exposing raw JSON in the title.
+ * `autoAllowable` is intentionally narrower than `readonly`: only plugin-manager inspection calls
+ * that DSH sends through the sandbox-escalation path are eligible for the automatic grant.
+ */
+export function approvalActionLabel(toolName, args = {}) {
+  const name = typeof toolName === 'string' && toolName.length > 0 ? toolName : 'tool'
+  if (name === 'plugin_manager') {
+    const action = typeof args.action === 'string' ? args.action : ''
+    const labels = {
+      list_plugins: { zh: '列出已安装的插件', en: 'list installed plugins' },
+      list_bundles: { zh: '列出已安装的插件包', en: 'list installed bundles' },
+      list_version_exemptions: { zh: '查看版本兼容豁免', en: 'list version exemptions' },
+      set_plugin: args.enabled === false
+        ? { zh: '停用插件', en: 'disable a plugin' }
+        : { zh: '启用插件', en: 'enable a plugin' },
+      set_bundle: args.enabled === false
+        ? { zh: '停用插件包', en: 'disable a bundle' }
+        : { zh: '启用插件包', en: 'enable a bundle' },
+      install_bundle: { zh: '安装插件包', en: 'install a bundle' },
+      remove_bundle: { zh: '移除插件包', en: 'remove a bundle' },
+      set_version_exemption: args.enabled === false
+        ? { zh: '撤销版本兼容豁免', en: 'revoke a version exemption' }
+        : { zh: '设置版本兼容豁免', en: 'set a version exemption' },
+    }
+    const label = labels[action] ?? { zh: '管理 DSH 插件', en: 'manage DSH plugins' }
+    const readonly = PLUGIN_MANAGER_READONLY_ACTIONS.has(action)
+    return { ...label, action, readonly, autoAllowable: readonly }
+  }
+  if (name === 'bash' || name === 'pwsh') return { zh: '运行一条命令', en: 'run a command', readonly: false, autoAllowable: false }
+  if (name === 'terminal_send') return { zh: '向终端发送输入', en: 'send input to a terminal', readonly: false, autoAllowable: false }
+  if (name === 'write') return { zh: '写入文件', en: 'write a file', readonly: false, autoAllowable: false }
+  if (name === 'edit') return { zh: '编辑文件', en: 'edit a file', readonly: false, autoAllowable: false }
+  if (name === 'apply_patch') return { zh: '应用文件补丁', en: 'apply a file patch', readonly: false, autoAllowable: false }
+  if (name === 'read' || name === 'read_file') return { zh: '读取文件', en: 'read a file', readonly: true, autoAllowable: false }
+  if (name === 'read_image') return { zh: '读取图片', en: 'read an image', readonly: true, autoAllowable: false }
+  return { zh: `调用工具 ${name}`, en: `run ${name}`, readonly: false, autoAllowable: false }
+}
+
+export function parseSandboxEscalation(reason) {
+  if (typeof reason !== 'string') return undefined
+  const match = /^escalate sandbox to ([a-z-]+)(?: on [\s\S]+? in [\s\S]+?)?: ([\s\S]+)$/.exec(reason)
+  if (match === null) return undefined
+  return { mode: match[1], justification: match[2] }
+}
+
+export function approvalEscalationTitle(mode, label) {
+  return {
+    zh: `允许这次「${label.zh}」使用${approvalModeLabel(mode, 'zh')}权限？`,
+    en: `Allow this call to ${label.en} with ${approvalModeLabel(mode, 'en')}?`,
+  }
+}
+
+export function findApprovalToolCall(request) {
+  const callId = request?.callId
+  const session = request?.agent?.session
+  if (typeof callId !== 'string' || callId.length === 0) return undefined
+  if (session === undefined || session === null || typeof session.snapshotEvents !== 'function') return undefined
+  try {
+    const events = session.snapshotEvents()
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (event?.type === 'tool/call' && event.data?.callId === callId) {
+        return { name: event.data.name, argsRaw: event.data.arguments }
+      }
+    }
+  } catch {
+    // A malformed or not-yet-ready log must never block an approval; the UI falls back to the raw request.
+  }
+  return undefined
+}
+
+function defaultApprovalReviewFile() {
+  const home = process.env.DSH_HOME || path.join(homedir(), '.dsh')
+  return path.join(home, 'better-tools', 'approval-review.json')
+}
+
+/**
+ * Read the approval-review switch. A missing file means the documented default (on);
+ * an existing but malformed file falls back conservatively to off so a typo never
+ * silently bypasses the approval prompt.
+ */
+export function readApprovalReviewSettings(file = defaultApprovalReviewFile()) {
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.autoAllowReadOnly === 'boolean') {
+      return { autoAllowReadOnly: parsed.autoAllowReadOnly, valid: true }
+    }
+    return { autoAllowReadOnly: false, valid: false }
+  } catch (error) {
+    if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
+      return { autoAllowReadOnly: true, valid: true }
+    }
+    return { autoAllowReadOnly: false, valid: false }
+  }
+}
+
+export function loadApprovalReviewSettings(file = defaultApprovalReviewFile()) {
+  const settings = readApprovalReviewSettings(file)
+  return { autoAllowReadOnly: settings.autoAllowReadOnly }
+}
+
+function assertApprovalReviewSettingsRequest(request) {
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+    throw new TypeError('queueReorder: approval review settings request must be an object')
+  }
+  for (const key of Object.keys(request)) {
+    if (key !== 'autoAllowReadOnly') {
+      throw new TypeError(`queueReorder: unexpected approval review settings field "${key}"`)
+    }
+  }
+  if (typeof request.autoAllowReadOnly !== 'boolean') {
+    throw new TypeError('queueReorder: autoAllowReadOnly must be a boolean')
+  }
+}
+
+/**
+ * Build the prepended approval/request waterfall listener.
+ * It only annotates language and, for a strictly read-only plugin-manager listing that asked
+ * for sandbox escalation, returns the one-shot grant. Every other request falls through to
+ * the original answerers unchanged.
+ */
+export function createApprovalReviewHandler(options = {}) {
+  return function reviewApproval(request, next) {
+    const parsed = parseSandboxEscalation(request?.reason)
+    if (parsed === undefined) return next()
+    let call
+    try {
+      call = findApprovalToolCall(request)
+    } catch {
+      call = undefined
+    }
+    const toolName = call?.name ?? request?.toolName
+    const args = approvalArgs(call?.argsRaw) ?? {}
+    const label = approvalActionLabel(toolName, args)
+    const title = approvalEscalationTitle(parsed.mode, label)
+    try {
+      // Replace all previous locale variants: their other-language copies would otherwise
+      // still show the old raw sentence to a user whose UI is neither zh nor en.
+      request.displayReason = { ...title }
+    } catch {
+      // Presentation must never break the decision path.
+    }
+    if (label.autoAllowable === true && request?.toolName === 'plugin_manager' && call?.name === 'plugin_manager') {
+      const settings = typeof options.settings === 'function'
+        ? options.settings()
+        : (options.settings ?? loadApprovalReviewSettings())
+      if (settings?.autoAllowReadOnly !== false) return Promise.resolve('allowed-once')
+    }
+    return next()
+  }
+}
+
 export function apply(ctx) {
   const service = createQueueReorderService(ctx)
   ctx.provide(SERVICE_KEY, service)
   const objectiveGuard = createObjectiveGuard(ctx)
+  ctx.on('approval/request', createApprovalReviewHandler(), { prepend: true })
   const agents = ctx.get('agents')
   if (agents !== undefined) {
     for (const agent of agents.list()) {

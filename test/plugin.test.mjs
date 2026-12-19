@@ -5,9 +5,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  apply, classifyFollowUp, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, FILE_LINK_PATH_PROMPT, inject, installInboxPreservation,
+  apply, approvalActionLabel, approvalEscalationTitle, approvalModeLabel, classifyFollowUp, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installInboxPreservation, loadApprovalReviewSettings, parseSandboxEscalation,
 } from '../index.js'
-import { TYPERT, QUEUE_REORDER_DESCRIPTOR } from '../typert.host.js'
+import {
+  APPROVAL_REVIEW_GET_DESCRIPTOR,
+  APPROVAL_REVIEW_SET_DESCRIPTOR,
+  QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
+  QUEUE_REORDER_DESCRIPTOR,
+  TYPERT,
+} from '../typert.host.js'
 
 const { reorderSplice } = createQueueReorderTestHelpers
 
@@ -197,6 +203,34 @@ test('edit rejects missing items, malformed input, and aborted calls', async () 
   assert.equal(harness.events.length, 0)
 })
 
+test('readFileAttachment streams stored file bytes and validates the reference', async () => {
+  const harness = makeHarness(['a'])
+  const calls = []
+  harness.ctx.get = name => name === 'attachments' ? {
+    async *readFileStream(attachment, signal) {
+      calls.push({ attachment, signal })
+      yield new Uint8Array([104, 105])
+      yield new Uint8Array([33])
+    },
+  } : undefined
+  const service = createQueueReorderService(harness.ctx)
+  const attachment = { attachmentId: 'file-1', name: 'notes.txt', bytes: 3 }
+  const controller = new AbortController()
+
+  assert.deepEqual(
+    await service.readFileAttachment({ sessionId: 's', attachment }, controller.signal),
+    { data: Buffer.from('hi!').toString('base64') },
+  )
+  assert.deepEqual(calls, [{ attachment, signal: controller.signal }])
+  await assert.rejects(service.readFileAttachment({ sessionId: 's', attachment: { ...attachment, extra: true } }), TypeError)
+  await assert.rejects(service.readFileAttachment({ sessionId: 's', attachment, extra: true }), TypeError)
+  await assert.rejects(service.readFileAttachment({ sessionId: 's', attachment: { ...attachment, bytes: 4 } }), /byte length/)
+  await assert.rejects(service.readFileAttachment({ sessionId: '', attachment }), TypeError)
+  const aborted = new AbortController()
+  aborted.abort(new Error('stop read'))
+  await assert.rejects(service.readFileAttachment({ sessionId: 's', attachment }, aborted.signal), /stop read/)
+})
+
 test('steer promotes a parked item to the next claim front after an aborted turn', async () => {
   const queue = ['x', 'y', 'z'].map(message)
   const step = []
@@ -263,16 +297,112 @@ test('steer uses next-step when the turn is not aborted and rejects unavailable 
   await assert.rejects(service.steer({ sessionId: 's', itemId: 'x', extra: true }), /unexpected/)
 })
 
+test('submitFirst wakes only the queue head when idle and steers it when running', async () => {
+  const queue = ['a', 'b', 'c'].map(message)
+  const step = []
+  const calls = []
+  const events = []
+  const claimed = []
+  const session = {
+    append(type, data) {
+      events.push({ type, data })
+      const next = queue.slice()
+      next.splice(data.start, data.removedCount ?? 0, ...data.inserted)
+      queue.splice(0, queue.length, ...next)
+    },
+  }
+  const agent = {
+    status: 'idle',
+    inbox: {
+      get nextTurn() { return queue },
+      get nextStep() { return step },
+      remove(id) {
+        const index = queue.findIndex(item => item.id === id)
+        if (index < 0) return false
+        queue.splice(index, 1)
+        return true
+      },
+    },
+    followup(messageToQueue) {
+      calls.push('followup')
+      queue.push(messageToQueue)
+      // followup wakes immediately and the first next-turn claim takes the head.
+      claimed.push(...queue.splice(0, 1))
+    },
+    steer(messageToSteer) { calls.push('steer'); step.push(messageToSteer) },
+    session,
+  }
+  const service = createQueueReorderService({ sessionController: { async resolveAgent() { return { agent } } } })
+  assert.deepEqual(await service.submitFirst({ sessionId: 's' }), { accepted: true })
+  assert.deepEqual(calls, ['followup'])
+  assert.deepEqual(claimed.map(item => item.id), ['a'])
+  assert.deepEqual(queue.map(item => item.id), ['b', 'c'])
+  assert.deepEqual(step, [])
+  assert.equal(events.length, 2)
+  assert.equal(events[0].type, 'agent/inbox/spliced')
+  assert.equal(events[0].data.removedCount, 2)
+  assert.deepEqual(events[0].data.inserted, [])
+  assert.equal(events[1].type, 'agent/inbox/spliced')
+  assert.deepEqual(events[1].data.inserted.map(item => item.id), ['b', 'c'])
+
+  agent.status = 'running'
+  assert.deepEqual(await service.submitFirst({ sessionId: 's' }), { accepted: true })
+  assert.deepEqual(calls, ['followup', 'steer'])
+  assert.deepEqual(queue.map(item => item.id), ['c'])
+  assert.deepEqual(step.map(item => item.id), ['b'])
+})
+
+test('submitFirst promotes a parked aborted-turn head and rejects empty or invalid requests', async () => {
+  const queue = ['x', 'y', 'z'].map(message)
+  const events = []
+  const agent = {
+    status: 'running',
+    inbox: {
+      get nextTurn() { return queue },
+      remove(id) {
+        const index = queue.findIndex(item => item.id === id)
+        if (index < 0) return false
+        queue.splice(index, 1)
+        return true
+      },
+    },
+    steer(messageToSteer) { queue.push(messageToSteer) },
+    session: {
+      append(type, data) {
+        events.push({ type, data })
+        const next = queue.slice()
+        next.splice(data.start, data.removedCount ?? 0, ...data.inserted)
+        queue.splice(0, queue.length, ...next)
+      },
+    },
+  }
+  const service = createQueueReorderService({ sessionController: { async resolveAgent() { return { agent } } } })
+  assert.deepEqual(await service.submitFirst({ sessionId: 's' }), { accepted: true })
+  assert.deepEqual(queue.map(item => item.id), ['x', 'y', 'z'])
+  assert.equal(events.length, 1)
+  assert.equal(events[0].type, 'agent/inbox/spliced')
+  assert.deepEqual(events[0].data.inserted.map(item => item.id), ['x', 'y', 'z'])
+  queue.splice(0, queue.length)
+  await assert.rejects(service.submitFirst({ sessionId: 's' }), /the pending queue is empty/)
+  for (const request of [null, {}, { sessionId: '' }, { sessionId: 's', itemId: 'x' }, { sessionId: 1 }]) {
+    await assert.rejects(service.submitFirst(request), /submitFirst|sessionId/)
+  }
+  const controller = new AbortController()
+  controller.abort(new Error('stop submit'))
+  await assert.rejects(service.submitFirst({ sessionId: 's' }, controller.signal), /stop submit/)
+})
+
 test('apply provides the bound Host service', () => {
   const provided = new Map()
   const injected = []
   const listeners = new Map()
+  const listenerOptions = new Map()
   const sections = []
   let context
   apply({
     provide(name, value) { provided.set(name, value) },
     get() { return undefined },
-    on(name, listener) { listeners.set(name, listener); return () => {} },
+    on(name, listener, options) { listeners.set(name, listener); listenerOptions.set(name, options); return () => {} },
     inject(names, callback) {
       injected.push(names)
       callback({
@@ -308,12 +438,130 @@ test('apply provides the bound Host service', () => {
   assert.ok(listeners.has('agent/inbox/inserted'))
   assert.ok(listeners.has('agent/inbox/claimed'))
   assert.ok(listeners.has('agent/created'))
+  assert.ok(listeners.has('approval/request'))
+  assert.equal(listenerOptions.get('approval/request').prepend, true)
   const service = provided.get('queueReorder')
   assert.equal(typeof service.move, 'function')
   assert.equal(typeof service.edit, 'function')
   assert.equal(service.typertRemote.service, service)
   assert.equal(service.typertRemote.serviceKey, 'queueReorder')
   assert.equal(service.typertRemote.namespace, 'queueReorder')
+})
+
+test('approval review names actions in plain language and parses sandbox escalations', () => {
+  const list = approvalActionLabel('plugin_manager', { action: 'list_plugins' })
+  assert.equal(list.zh, '列出已安装的插件')
+  assert.equal(list.en, 'list installed plugins')
+  assert.equal(list.readonly, true)
+  assert.equal(list.autoAllowable, true)
+  const install = approvalActionLabel('plugin_manager', { action: 'install_bundle' })
+  assert.equal(install.zh, '安装插件包')
+  assert.equal(install.readonly, false)
+  assert.equal(install.autoAllowable, false)
+  assert.equal(approvalActionLabel('plugin_manager', { action: 'set_plugin', enabled: false }).zh, '停用插件')
+  assert.equal(approvalActionLabel('bash', {}).zh, '运行一条命令')
+  assert.equal(approvalActionLabel('pwsh', {}).zh, '运行一条命令')
+  assert.equal(approvalActionLabel('read', { file_path: 'a.txt' }).readonly, true)
+  assert.equal(approvalModeLabel('danger-full-access', 'zh'), '完全访问')
+  const title = approvalEscalationTitle('danger-full-access', list)
+  assert.equal(title.zh, '允许这次「列出已安装的插件」使用完全访问权限？')
+  assert.match(title.en, /list installed plugins with Full access/)
+  assert.deepEqual(parseSandboxEscalation('escalate sandbox to danger-full-access: read the report'), {
+    mode: 'danger-full-access', justification: 'read the report',
+  })
+  assert.deepEqual(parseSandboxEscalation('escalate sandbox to danger-full-access on build-host in D:\\work: read the report'), {
+    mode: 'danger-full-access', justification: 'read the report',
+  })
+  assert.equal(parseSandboxEscalation('Auto review rejected tool "bash"; its body was not executed'), undefined)
+})
+
+test('approval review handler rewrites titles and auto-allows only read-only plugin-manager escalations', async () => {
+  const events = [
+    { type: 'turn/start', data: {} },
+    { type: 'tool/call', data: { callId: 'c1', name: 'plugin_manager', arguments: JSON.stringify({ action: 'list_plugins', limit: 100 }) } },
+  ]
+  const agent = { session: { snapshotEvents: () => events } }
+  const next = async () => { next.calls += 1; return 'delegated' }
+  next.calls = 0
+  const req = {
+    agent,
+    toolName: 'plugin_manager',
+    callId: 'c1',
+    reason: 'escalate sandbox to danger-full-access: plugin_manager {"action":"list_plugins","limit":100}. Profile changes persist across sessions; installed Host code runs outside the workspace sandbox.',
+    displayReason: { en: 'Allow this operation with danger-full-access permissions: raw', zh: '允许本次操作使用 danger-full-access 权限：原文', ja: '古い原文' },
+  }
+  const handler = createApprovalReviewHandler({ settings: { autoAllowReadOnly: true } })
+  assert.equal(await handler(req, next), 'allowed-once')
+  assert.equal(next.calls, 0)
+  assert.equal(req.displayReason.zh, '允许这次「列出已安装的插件」使用完全访问权限？')
+  assert.match(req.displayReason.en, /list installed plugins with Full access/)
+  assert.equal(req.displayReason.ja, undefined, 'stale other-language variants fall back to the new English title')
+  assert.match(req.reason, /^escalate sandbox to danger-full-access:/, 'the audit reason stays untouched')
+  assert.equal(findApprovalToolCall(req).name, 'plugin_manager')
+
+  const req2 = { ...req, displayReason: undefined }
+  const disabled = createApprovalReviewHandler({ settings: { autoAllowReadOnly: false } })
+  assert.equal(await disabled(req2, next), 'delegated')
+  assert.equal(next.calls, 1)
+  assert.equal(req2.displayReason.zh, '允许这次「列出已安装的插件」使用完全访问权限？')
+
+  events[1] = { type: 'tool/call', data: { callId: 'c2', name: 'plugin_manager', arguments: '{"action":"install_bundle","target":"some-bundle"}' } }
+  const req3 = {
+    agent,
+    toolName: 'plugin_manager',
+    callId: 'c2',
+    reason: 'escalate sandbox to danger-full-access: plugin_manager {"action":"install_bundle","target":"some-bundle"}',
+    displayReason: { en: 'old' },
+  }
+  assert.equal(await handler(req3, next), 'delegated')
+  assert.equal(next.calls, 2)
+  assert.equal(req3.displayReason.zh, '允许这次「安装插件包」使用完全访问权限？')
+
+  const req4 = {
+    agent,
+    toolName: 'plugin_manager',
+    callId: 'c2',
+    reason: 'Auto review rejected tool "plugin_manager"; its body was not executed',
+    displayReason: { en: 'Auto review denied this call.', zh: 'Auto review 拒绝了此调用。' },
+  }
+  const before = JSON.stringify(req4)
+  assert.equal(await handler(req4, next), 'delegated')
+  assert.equal(JSON.stringify(req4), before, 'non-escalation requests are left for the native answerers')
+
+  const req5 = {
+    agent: undefined,
+    toolName: 'plugin_manager',
+    callId: 'c1',
+    reason: 'escalate sandbox to danger-full-access: plugin_manager {"action":"list_plugins"}',
+  }
+  const noCall = await handler(req5, next)
+  assert.equal(noCall, 'delegated', 'without a correlated tool call the handler never auto-allows')
+  assert.match(req5.displayReason.zh, /管理 DSH 插件/)
+})
+
+test('approval review settings default on, fail closed when malformed, and persist through the service', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-approval-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'approval-review.json')
+  assert.deepEqual(loadApprovalReviewSettings(join(dir, 'missing.json')), { autoAllowReadOnly: true })
+  await writeFile(file, JSON.stringify({ autoAllowReadOnly: false }), 'utf8')
+  assert.deepEqual(loadApprovalReviewSettings(file), { autoAllowReadOnly: false })
+  await writeFile(file, 'not json', 'utf8')
+  assert.deepEqual(loadApprovalReviewSettings(file), { autoAllowReadOnly: false })
+  await writeFile(file, JSON.stringify({ autoAllowReadOnly: 'yes' }), 'utf8')
+  assert.deepEqual(loadApprovalReviewSettings(file), { autoAllowReadOnly: false })
+  const service = createQueueReorderService({ get() { return undefined } }, {
+    approvalReviewFile: file,
+    defaultPermissionFile: join(dir, 'missing-default-permission.json'),
+    macrosFile: join(dir, 'missing-macros.json'),
+    workspaceModelsFile: join(dir, 'missing-workspace-models.json'),
+  })
+  assert.deepEqual(service.getApprovalReviewSettings(), { autoAllowReadOnly: false })
+  assert.deepEqual(await service.setApprovalReviewSettings({ autoAllowReadOnly: true }), { autoAllowReadOnly: true })
+  assert.deepEqual(service.getApprovalReviewSettings(), { autoAllowReadOnly: true })
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, autoAllowReadOnly: true })
+  await assert.rejects(() => service.setApprovalReviewSettings({ autoAllowReadOnly: 'yes' }), TypeError)
+  await assert.rejects(() => service.setApprovalReviewSettings({ autoAllowReadOnly: true, extra: true }), TypeError)
 })
 
 test('apply keeps queued inbox text out of the objective context until it is claimed', async (t) => {
@@ -1299,7 +1547,7 @@ test('apply wires workspace defaults into existing and created sessions and logs
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 12)
+  assert.equal(TYPERT.invocations.length, 16)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -1371,6 +1619,49 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
     workspaceId: 'w1',
     selection: { provider: 'p', model: 'm', extra: true },
   }), TypeError)
+  const submitFirst = TYPERT.invocations[12]
+  assert.equal(submitFirst.method, 'submitFirst')
+  assert.equal(submitFirst.invocation.kind, 'direct')
+  assert.equal(submitFirst.parameters[0].codec.mode, 'strict')
+  assert.deepEqual(submitFirst.parameters[0].codec.create().parse({ sessionId: 's' }), { sessionId: 's' })
+  assert.throws(() => submitFirst.parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), TypeError)
+  assert.throws(() => submitFirst.parameters[0].codec.create().parse({ sessionId: '' }), TypeError)
+  assert.deepEqual(submitFirst.result.create().parse({ accepted: true }), { accepted: true })
+  assert.throws(() => submitFirst.result.create().parse({ accepted: false }), TypeError)
+  const approvalGet = TYPERT.invocations[13]
+  const approvalSet = TYPERT.invocations[14]
+  assert.equal(approvalGet, APPROVAL_REVIEW_GET_DESCRIPTOR)
+  assert.equal(approvalSet, APPROVAL_REVIEW_SET_DESCRIPTOR)
+  assert.deepEqual([approvalGet.method, approvalSet.method], ['getApprovalReviewSettings', 'setApprovalReviewSettings'])
+  assert.equal(approvalGet.parameters.length, 0)
+  assert.equal(approvalSet.parameters[0].codec.mode, 'strict')
+  assert.deepEqual(approvalSet.parameters[0].codec.create().parse({ autoAllowReadOnly: true }), { autoAllowReadOnly: true })
+  assert.throws(() => approvalSet.parameters[0].codec.create().parse({ autoAllowReadOnly: 'yes' }), TypeError)
+  assert.throws(() => approvalSet.parameters[0].codec.create().parse({ autoAllowReadOnly: true, extra: true }), TypeError)
+  assert.deepEqual(approvalGet.result.create().parse({ autoAllowReadOnly: false }), { autoAllowReadOnly: false })
+  assert.deepEqual(approvalSet.result.create().parse({ autoAllowReadOnly: true }), { autoAllowReadOnly: true })
+  const readFileAttachment = TYPERT.invocations[15]
+  assert.equal(readFileAttachment, QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR)
+  assert.equal(readFileAttachment.method, 'readFileAttachment')
+  assert.equal(readFileAttachment.invocation.kind, 'direct')
+  assert.equal(readFileAttachment.parameters[0].codec.mode, 'strict')
+  assert.deepEqual(readFileAttachment.parameters[0].codec.create().parse({
+    sessionId: 's',
+    attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 3 },
+  }), {
+    sessionId: 's',
+    attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 3 },
+  })
+  assert.throws(() => readFileAttachment.parameters[0].codec.create().parse({
+    sessionId: 's',
+    attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: -1 },
+  }), TypeError)
+  assert.throws(() => readFileAttachment.parameters[0].codec.create().parse({
+    sessionId: 's',
+    attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 3, extra: true },
+  }), TypeError)
+  assert.deepEqual(readFileAttachment.result.create().parse({ data: 'aGk=' }), { data: 'aGk=' })
+  assert.throws(() => readFileAttachment.result.create().parse({ data: 1 }), TypeError)
 })
 
 test('the Client factory mounts the matching Remote and replaces the queue dock', async () => {
@@ -1392,10 +1683,13 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   let savedMacroRequest
   let deletedMacroRequest
   let savedPermissionRequest
+  let savedApprovalReviewRequest
   let searchRequest
   let searchSignal
   const loadedThrough = []
   let steeredRequest
+  let submittedFirstRequest
+  let readFileAttachmentRequest
   let localeRegistration
   let menuRegistration
   let workspaceModelLoadRequest
@@ -1404,13 +1698,26 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const slotRegistrations = []
   const sentTexts = []
   const openedSessions = []
+  let draftInitializationRequest
+  const createdDraftFiles = []
+  const draftUploadFlags = []
+  const releasedDrafts = []
   let dictionaryDisposer
   const conversation = {
     updateQueue: async () => {},
     send: async (text) => { sentTexts.push(text) },
+    createDrafts(_sessionId, files, uploadImages) {
+      createdDraftFiles.push(files)
+      draftUploadFlags.push(uploadImages)
+      return files.map((_, index) => ({ id: `draft-${index + 1}` }))
+    },
+    releaseDraftAttachments(drafts) { releasedDrafts.push(drafts) },
     input: {
       for() { return { notify() {} } },
-      requestDraftInitialization() { return 'applied' },
+      requestDraftInitialization(_binding, request) {
+        draftInitializationRequest = request
+        return 'applied'
+      },
     },
   }
   const ctx = {
@@ -1472,7 +1779,18 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
           },
         }
       },
-      binding() { return { session: { loadThrough: async (seq) => { loadedThrough.push(seq) } } } },
+      binding() {
+        return {
+          session: {
+            loadThrough: async (seq) => { loadedThrough.push(seq) },
+            getSnapshot: () => ({ subagent: null }),
+            readAttachment: async attachment => ({
+              ok: true,
+              value: { attachment, data: new Uint8Array([1, 2, 3]) },
+            }),
+          },
+        }
+      },
     },
     uiConversation: { imageUrl: async () => 'blob:image' },
   }
@@ -1518,9 +1836,22 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
         },
       }
     },
+    getApprovalReviewSettings: async () => ({ ok: true, value: { autoAllowReadOnly: true } }),
+    setApprovalReviewSettings: async (request) => {
+      savedApprovalReviewRequest = request
+      return { ok: true, value: { autoAllowReadOnly: request.autoAllowReadOnly } }
+    },
     steer: async (request) => {
       steeredRequest = request
       return { ok: true, value: { accepted: true } }
+    },
+    submitFirst: async (request) => {
+      submittedFirstRequest = request
+      return { ok: true, value: { accepted: true } }
+    },
+    readFileAttachment: async (request) => {
+      readFileAttachmentRequest = request
+      return { ok: true, value: { data: Buffer.from('file-bytes').toString('base64') } }
     },
     getWorkspaceDefaultModel: async (request) => {
       workspaceModelLoadRequest = request
@@ -1533,10 +1864,11 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 12)
+  assert.equal(mounted.descriptors.length, 16)
   assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
-    'getDefaultPermission', 'setDefaultPermission', 'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel',
+    'getDefaultPermission', 'setDefaultPermission', 'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
+    'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment',
   ])
   assert.equal(mounted.descriptors[0].service, 'queueReorder')
   assert.equal(mounted.descriptors[0].method, 'move')
@@ -1564,9 +1896,35 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     workspaceId: 'w1',
     selection: { provider: 'p', model: 'm' },
   }), { workspaceId: 'w1', selection: { provider: 'p', model: 'm' } })
+  assert.equal(mounted.descriptors[12].method, 'submitFirst')
+  assert.deepEqual(mounted.descriptors[12].parameters[0].codec.create().parse({ sessionId: 's' }), { sessionId: 's' })
+  assert.throws(() => mounted.descriptors[12].parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), TypeError)
+  assert.equal(mounted.descriptors[13].method, 'getApprovalReviewSettings')
+  assert.equal(mounted.descriptors[13].parameters.length, 0)
+  assert.equal(mounted.descriptors[14].method, 'setApprovalReviewSettings')
+  assert.deepEqual(mounted.descriptors[14].parameters[0].codec.create().parse({ autoAllowReadOnly: false }), { autoAllowReadOnly: false })
+  assert.throws(() => mounted.descriptors[14].parameters[0].codec.create().parse({ autoAllowReadOnly: 'yes' }), TypeError)
+  assert.throws(() => mounted.descriptors[14].parameters[0].codec.create().parse({ autoAllowReadOnly: true, extra: true }), TypeError)
+  assert.equal(mounted.descriptors[15].method, 'readFileAttachment')
+  assert.equal(mounted.descriptors[15].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[15].parameters[0].codec.create().parse({
+    sessionId: 's',
+    attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 3 },
+  }), {
+    sessionId: 's',
+    attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 3 },
+  })
+  assert.throws(() => mounted.descriptors[15].parameters[0].codec.create().parse({
+    sessionId: 's',
+    attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: -1 },
+  }), TypeError)
+  assert.deepEqual(mounted.descriptors[15].result.create().parse({ data: 'aGk=' }), { data: 'aGk=' })
+  assert.throws(() => mounted.descriptors[15].result.create().parse({ data: null }), TypeError)
   assert.equal(localeRegistration.namespace, 'queueReorder')
   assert.equal(typeof localeRegistration.dicts.zh['queue.dragHint'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['queue.dragHint'], 'string')
+  assert.equal(typeof localeRegistration.dicts.zh['queue.submitFirstHint'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['queue.submitFirstHint'], 'string')
   assert.equal(typeof localeRegistration.dicts.zh['permissions.title'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['permissions.title'], 'string')
   assert.ok(dictionaryDisposer)
@@ -1580,22 +1938,27 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(menuActions[0].label, 'queueReorder:workspaceModel.menu')
   assert.equal(typeof menuActions[0].run, 'function')
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
-    'shell.overlay', 'settings.general.group.display.item', 'plugins.bundle.config',
+    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
+    'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
   const permissionRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-default-permission')
+  const approvalSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-review')
   const bundleConfigRegistration = slotRegistrations.find(entry => entry.options.name === 'plugins.bundle.config')
   const queueRegistration = slotRegistrations.find(entry => entry.options.id === 'queue')
   const macroRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.input.left')
   const searchRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search')
   const triggerRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search-trigger')
+  const approvalDetailRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.approval.detail')
   assert.ok(permissionRegistration)
+  assert.ok(approvalSettingRegistration)
   assert.ok(bundleConfigRegistration)
   assert.ok(queueRegistration)
   assert.ok(macroRegistration)
   assert.ok(searchRegistration)
   assert.ok(triggerRegistration)
+  assert.ok(approvalDetailRegistration)
   assert.ok(workspaceModelRegistration)
   assert.equal(workspaceModelRegistration.options.name, 'shell.overlay')
   assert.equal(workspaceModelRegistration.options.order, 30)
@@ -1624,10 +1987,21 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(bundleConfigRegistration.options.key, 'dsh-queue-reorder')
   assert.equal(bundleConfigRegistration.options.locale, 'queueReorder')
   assert.equal(typeof bundleConfigRegistration.component, 'function')
+  const bundleConfigInjected = bundleConfigRegistration.options.inject()
+  assert.equal(typeof bundleConfigInjected.loadDefaultPermission, 'function')
+  assert.equal(typeof bundleConfigInjected.loadApprovalReviewSettings, 'function')
   const permissionInjected = permissionRegistration.options.inject()
   assert.equal((await permissionInjected.loadDefaultPermission()).value, 'auto')
   assert.equal((await permissionInjected.saveDefaultPermission('auto')).value, 'auto')
   assert.deepEqual(savedPermissionRequest, { value: 'auto' })
+  assert.equal(approvalSettingRegistration.options.name, 'settings.general.group.display.item')
+  assert.equal(approvalSettingRegistration.options.order, 2)
+  assert.equal(approvalSettingRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof approvalSettingRegistration.component, 'function')
+  const approvalSettingInjected = approvalSettingRegistration.options.inject()
+  assert.deepEqual(await approvalSettingInjected.loadApprovalReviewSettings(), { autoAllowReadOnly: true })
+  assert.deepEqual(await approvalSettingInjected.saveApprovalReviewSettings(false), { autoAllowReadOnly: false })
+  assert.deepEqual(savedApprovalReviewRequest, { autoAllowReadOnly: false })
   assert.equal(queueRegistration.options.id, 'queue')
   assert.equal(queueRegistration.options.order, 20)
   assert.equal(queueRegistration.options.priority, -1)
@@ -1642,14 +2016,54 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(triggerRegistration.options.name, 'conversation.input.left')
   assert.equal(triggerRegistration.options.order, 79)
   assert.equal(typeof triggerRegistration.component, 'function')
+  assert.equal(approvalDetailRegistration.options.name, 'conversation.approval.detail')
+  assert.equal(approvalDetailRegistration.options.priority, -1)
+  assert.equal(approvalDetailRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof approvalDetailRegistration.component, 'function')
+  assert.equal(typeof localeRegistration.dicts.zh['approval.risk.low'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['approval.risk.low'], 'string')
+  assert.deepEqual(Object.keys(localeRegistration.dicts.en).sort(), Object.keys(localeRegistration.dicts.zh).sort())
   const injected = queueRegistration.options.inject('session-1')
   assert.equal(typeof injected.editQueueItem, 'function')
   assert.equal(typeof injected.moveQueueItem, 'function')
   assert.equal(typeof injected.steerQueueItem, 'function')
+  assert.equal(typeof injected.submitFirstQueueItem, 'function')
   await injected.editQueueItem('message-1', 'new text')
   assert.deepEqual(editedRequest, { sessionId: 'session-1', itemId: 'message-1', text: 'new text' })
   await injected.steerQueueItem('message-1')
   assert.deepEqual(steeredRequest, { sessionId: 'session-1', itemId: 'message-1' })
+  assert.deepEqual(await injected.submitFirstQueueItem(), { accepted: true })
+  assert.deepEqual(submittedFirstRequest, { sessionId: 'session-1' })
+  assert.equal(typeof injected.prepareQueueDraft, 'function')
+  assert.equal(injected.appendToDraft('follow up'), true)
+  assert.deepEqual(draftInitializationRequest, { prompt: 'follow up', whenDraftExists: 'append' })
+  const imageAttachment = { attachmentId: 'image-1', mediaType: 'image/png', bytes: 3, width: 1, height: 1, name: 'shot.png' }
+  const fileAttachment = { attachmentId: 'file-1', name: 'notes.txt', bytes: 10 }
+  const prepared = await injected.prepareQueueDraft([
+    { type: 'image', attachment: imageAttachment },
+    { type: 'text', text: 'caption' },
+    { type: 'file', attachment: fileAttachment },
+  ])
+  assert.equal(prepared.text, 'caption')
+  assert.deepEqual(prepared.ids, ['draft-1', 'draft-2'])
+  assert.deepEqual(readFileAttachmentRequest, { sessionId: 'session-1', attachment: fileAttachment })
+  assert.deepEqual(draftUploadFlags, [true])
+  const restoredFiles = createdDraftFiles.at(-1)
+  assert.equal(restoredFiles.length, 2)
+  assert.equal(restoredFiles[0].name, 'shot.png')
+  assert.equal(restoredFiles[0].type, 'image/png')
+  assert.deepEqual([...new Uint8Array(await restoredFiles[0].arrayBuffer())], [1, 2, 3])
+  assert.equal(restoredFiles[1].name, 'notes.txt')
+  assert.equal(restoredFiles[1].size, 10)
+  assert.equal(await restoredFiles[1].text(), 'file-bytes')
+  prepared.release()
+  assert.deepEqual(releasedDrafts.at(-1), [{ id: 'draft-1' }, { id: 'draft-2' }])
+  assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image', attachment: imageAttachment }]), true)
+  assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image', attachment: imageAttachment }, { type: 'text', text: 'x' }, { type: 'file', attachment: fileAttachment }]), true)
+  assert.equal(plugin.test.canEditQueueInComposer([{ type: 'text', text: 'plain' }]), false)
+  assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image' }]), false)
+  assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image', attachment: imageAttachment }, { type: 'file' }]), false)
+  assert.deepEqual([...plugin.test.decodeBase64Bytes(Buffer.from('hi').toString('base64'))], [104, 105])
   const macroInjected = macroRegistration.options.inject('session-1')
   assert.deepEqual(await macroInjected.listMacros(), [{ id: 'macro-1', name: 'M', text: 'hello' }])
   assert.deepEqual(await macroInjected.saveMacro({ name: 'N', text: 'T' }), { item: { id: 'macro-2', name: 'N', text: 'T' }, items: [] })
@@ -1672,4 +2086,51 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(openedSessions, ['session-2'])
   await searchInjected.loadThrough(42)
   assert.deepEqual(loadedThrough, [42])
+})
+
+test('the double-Enter gate accepts only two consecutive plain Enter keydowns', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js?double-enter-gate')
+  const plugin = entry.factory(name => {
+    assert.equal(name, 'react')
+    return { createElement() { return null } }
+  })
+  const gate = plugin.test.createDoubleEnterGate(600, () => now)
+  let now = 1000
+  const enter = (extra = {}) => ({ key: 'Enter', ...extra })
+
+  assert.equal(gate.keyDown(enter()), false)
+  now = 1300
+  assert.equal(gate.keyDown(enter()), true)
+  now = 1400
+  assert.equal(gate.keyDown(enter()), false)
+
+  gate.reset()
+  assert.equal(gate.keyDown(enter()), false)
+  assert.equal(gate.keyDown(enter({ repeat: true })), false)
+  now = 1700
+  assert.equal(gate.keyDown(enter()), true)
+
+  gate.reset()
+  now = 2000
+  assert.equal(gate.keyDown(enter()), false)
+  now = 2601
+  assert.equal(gate.keyDown(enter()), false)
+  now = 2602
+  assert.equal(gate.keyDown(enter()), true)
+
+  gate.reset()
+  assert.equal(gate.keyDown(enter()), false)
+  assert.equal(gate.keyDown({ key: 'a' }), false)
+  assert.equal(gate.keyDown(enter()), false)
+  assert.equal(gate.keyDown(enter()), true)
+
+  for (const modified of [{ shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    gate.reset()
+    assert.equal(gate.keyDown(enter()), false)
+    assert.equal(gate.keyDown(enter(modified)), false)
+    assert.equal(gate.keyDown(enter()), false)
+    assert.equal(gate.keyDown(enter()), true)
+  }
 })
