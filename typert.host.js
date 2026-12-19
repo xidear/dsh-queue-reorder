@@ -847,6 +847,64 @@ export const APPROVAL_REVIEW_SET_DESCRIPTOR = Object.freeze({
   result: macroResultCodec('ApprovalReviewSettings'),
 })
 
+export function createQueueSubmitSettingsRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: queue submit settings request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'enabled') throw new TypeError(`queueReorder: unexpected queue submit settings field "${key}"`)
+      }
+      if (typeof value.enabled !== 'boolean') {
+        throw new TypeError('queueReorder: enabled must be a boolean')
+      }
+      return { enabled: value.enabled }
+    },
+  }
+}
+
+const queueSubmitSettingsRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#QueueSubmitSettingsRequest',
+  description: 'Whether two consecutive Enter presses in an empty composer submit the first queued message.',
+  create: createQueueSubmitSettingsRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: { enabled: { type: 'boolean' } },
+    required: ['enabled'],
+    additionalProperties: false,
+  },
+})
+
+export const QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getQueueSubmitSettings`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getQueueSubmitSettings',
+  description: 'Read whether double-Enter queue-head submission is enabled, defaulting to on when no setting was saved.',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: macroResultCodec('QueueSubmitSettings'),
+})
+
+export const QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/setQueueSubmitSettings`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'setQueueSubmitSettings',
+  description: 'Persist whether two consecutive Enter presses in an empty composer submit the first queued message.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Double-Enter queue-head submission switch to persist.',
+    wire: 'request',
+    source: 'json',
+    codec: queueSubmitSettingsRequestCodec,
+    strictCodec: queueSubmitSettingsRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: macroResultCodec('QueueSubmitSettings'),
+})
+
 export function createApprovalAnalysisRequestSchema() {
   return {
     parse(value) {
@@ -1002,6 +1060,8 @@ export const TYPERT = {
       APPROVAL_REVIEW_SET_DESCRIPTOR,
       QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
       APPROVAL_ANALYSIS_GET_DESCRIPTOR,
+      QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR,
+      QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR,
     ]
   },
   model: { services: [], events: [], objects: [] },

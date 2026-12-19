@@ -485,6 +485,7 @@ export function createQueueReorderService(ctx, options = {}) {
   const defaultPermissionFile = options.defaultPermissionFile ?? defaultDefaultPermissionFile()
   const workspaceModelsFile = options.workspaceModelsFile ?? defaultWorkspaceModelsFile()
   const approvalReviewFile = options.approvalReviewFile ?? defaultApprovalReviewFile()
+  const queueSubmitFile = options.queueSubmitFile ?? defaultQueueSubmitFile()
   const approvalAnalyses = options.approvalAnalyses ?? new Map()
   let macrosCache
   let macroQueue = Promise.resolve()
@@ -492,6 +493,7 @@ export function createQueueReorderService(ctx, options = {}) {
   let defaultPermission = ''
   let workspaceModelQueue = Promise.resolve()
   let approvalReviewQueue = Promise.resolve()
+  let queueSubmitQueue = Promise.resolve()
   let workspaceModels = {}
 
   try {
@@ -531,6 +533,12 @@ export function createQueueReorderService(ctx, options = {}) {
   const runApprovalReviewOperation = (operation) => {
     const next = approvalReviewQueue.then(operation, operation)
     approvalReviewQueue = next.then(() => undefined, () => undefined)
+    return next
+  }
+
+  const runQueueSubmitOperation = (operation) => {
+    const next = queueSubmitQueue.then(operation, operation)
+    queueSubmitQueue = next.then(() => undefined, () => undefined)
     return next
   }
 
@@ -1040,6 +1048,21 @@ export function createQueueReorderService(ctx, options = {}) {
         return { autoAllowReadOnly: request.autoAllowReadOnly }
       })
     },
+    getQueueSubmitSettings() {
+      return loadQueueSubmitSettings(queueSubmitFile)
+    },
+    async setQueueSubmitSettings(request, signal) {
+      assertQueueSubmitSettingsRequest(request)
+      signal?.throwIfAborted()
+      return runQueueSubmitOperation(async () => {
+        signal?.throwIfAborted()
+        await mkdir(path.dirname(queueSubmitFile), { recursive: true })
+        const temporary = `${queueSubmitFile}.${process.pid}.${randomUUID()}.tmp`
+        await writeFile(temporary, JSON.stringify({ version: 1, enabled: request.enabled }, null, 2), 'utf8')
+        await rename(temporary, queueSubmitFile)
+        return { enabled: request.enabled }
+      })
+    },
     getApprovalAnalysis(request) {
       assertApprovalAnalysisRequest(request)
       return approvalAnalyses.get(approvalAnalysisKey(request.sessionId, request.callId)) ?? null
@@ -1363,7 +1386,7 @@ export function extractApprovalScriptPaths(text, baseDir) {
  */
 export function collectApprovalScripts(args = {}, cwd, options = {}) {
   const maxScripts = Number.isSafeInteger(options.maxScripts) && options.maxScripts > 0 ? options.maxScripts : 6
-  const maxScriptChars = Number.isSafeInteger(options.maxScriptChars) && options.maxScriptChars > 0 ? options.maxScriptChars : 26000
+  const maxScriptChars = Number.isSafeInteger(options.maxScriptChars) && options.maxScriptChars > 0 ? options.maxScriptChars : 80000
   const seedText = [args.command, args.text, args.file_path, args.path].filter(value => typeof value === 'string').join('\n')
   const queue = extractApprovalScriptPaths(seedText, cwd || process.cwd())
   const seen = new Set()
@@ -1495,7 +1518,8 @@ export function parseApprovalAnalysis(text) {
  * without an AI explanation rather than to block the approval.
  */
 export function createApprovalAnalyzer(ctx, options = {}) {
-  const timeoutMs = Number.isSafeInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 30000
+  const timeoutMs = Number.isSafeInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 60000
+  const maxScriptChars = Number.isSafeInteger(options.maxScriptChars) && options.maxScriptChars > 0 ? options.maxScriptChars : 80000
   return async function analyzeApproval(request, call) {
     const session = request?.agent?.session
     const llm = ctx.get('llm')
@@ -1519,7 +1543,7 @@ export function createApprovalAnalyzer(ctx, options = {}) {
       toolJustification: typeof args.justification === 'string' ? approvalClip(args.justification, 2000) : '',
       toolDescription: typeof args.description === 'string' ? approvalClip(args.description, 1000) : '',
       userRequest: lastApprovalUserRequest(session, 2400),
-      scripts: collectApprovalScripts(args, cwd, options),
+      scripts: collectApprovalScripts(args, cwd, { maxScriptChars, ...(Number.isSafeInteger(options.maxScripts) ? { maxScripts: options.maxScripts } : {}) }),
     }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(new Error('approval analysis timed out')), timeoutMs)
@@ -1533,7 +1557,7 @@ export function createApprovalAnalyzer(ctx, options = {}) {
         system: APPROVAL_ANALYSIS_SYSTEM_PROMPT,
         messages: [{ role: 'user', content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] }],
         temperature: 0,
-        maxTokens: 2400,
+        maxTokens: 3200,
         sessionId: session.id ?? request?.agent?.id,
         purpose: 'approval-review',
         signal,
@@ -1593,6 +1617,41 @@ export function rememberApprovalAnalysis(analyses, sessionId, callId, analysis) 
 function defaultApprovalReviewFile() {
   const home = process.env.DSH_HOME || path.join(homedir(), '.dsh')
   return path.join(home, 'better-tools', 'approval-review.json')
+}
+
+function defaultQueueSubmitFile() {
+  const home = process.env.DSH_HOME || path.join(homedir(), '.dsh')
+  return path.join(home, 'better-tools', 'queue-submit.json')
+}
+
+/**
+ * Read the double-Enter queue-head switch. Missing or unreadable files use the
+ * documented default (on); a valid file may turn the gesture off.
+ */
+export function loadQueueSubmitSettings(file = defaultQueueSubmitFile()) {
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.enabled === 'boolean') {
+      return { enabled: parsed.enabled }
+    }
+  } catch {
+    // Fall through to the default for a missing or malformed settings file.
+  }
+  return { enabled: true }
+}
+
+function assertQueueSubmitSettingsRequest(request) {
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+    throw new TypeError('queueReorder: queue submit settings request must be an object')
+  }
+  for (const key of Object.keys(request)) {
+    if (key !== 'enabled') {
+      throw new TypeError(`queueReorder: unexpected queue submit settings field "${key}"`)
+    }
+  }
+  if (typeof request.enabled !== 'boolean') {
+    throw new TypeError('queueReorder: enabled must be a boolean')
+  }
 }
 
 /**
@@ -1694,8 +1753,8 @@ export function apply(ctx) {
   ctx.provide(SERVICE_KEY, service)
   const objectiveGuard = createObjectiveGuard(ctx)
   const warn = (message) => {
+    console.warn(message)
     if (ctx.logger !== undefined && typeof ctx.logger.warn === 'function') ctx.logger.warn(message)
-    else console.warn(message)
   }
   ctx.on('approval/request', createApprovalReviewHandler({
     analyses: approvalAnalyses,

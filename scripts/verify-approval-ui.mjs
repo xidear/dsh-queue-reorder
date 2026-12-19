@@ -34,6 +34,17 @@ const prompt = mode === 'auto'
         }
         return `请直接调用 pwsh 工具，参数为 ${JSON.stringify(args)}。调用完成后只回复 DEEP_OK_7788。`
       })()
+  : variant === 'acl'
+    ? (() => {
+        const aclScript = 'C:/Users/admin/AppData/Local/Temp/dsh-acl-skill-B0g2QY/scripts/diagnose-windows-sandbox-acl.ps1'
+        const args = {
+          command: `& '${aclScript}' -Path 'D:/works/bin-app' -AllowRoot 'D:/works/bin-app' -Out 'D:/works/bin-app/.dsh-acl-reports'; exit $LASTEXITCODE`,
+          description: 'Repair workspace file permissions with bundled script',
+          sandbox_permissions: 'danger-full-access',
+          justification: '检查并修复 D:/works/bin-app 文件夹的 Windows 文件权限：为当前登录用户补上缺失的完全控制权，删除外来应用包条目，不改文件内容。只有这一步需要完全权限。',
+        }
+        return `请直接调用 pwsh 工具，参数为 ${JSON.stringify(args)}。调用完成后只回复 ACL_OK_4411。`
+      })()
   : '请直接调用 plugin_manager 工具，参数为 {"action":"list_plugins","limit":100}。调用完成后只回复 DONE。'
 
 const browser = await chromium.connectOverCDP(process.env.APPROVAL_CDP_URL ?? 'http://127.0.0.1:9223')
@@ -157,10 +168,10 @@ try {
       await page.screenshot({ path: path.join(artifacts, `approval-review-${variant}-raw.png`) })
     }
     console.log(JSON.stringify({ mode, sawApproval, elapsedMs: Date.now() - startedAt, evidence, consoleErrors }, null, 2))
-    const allow = approval.first().getByRole('button', { name: '允许一次', exact: true })
-    if (await allow.count()) {
-      await allow.click()
-      console.log('CLICKED allow once')
+    const answerButton = approval.first().getByRole('button', { name: variant === 'acl' ? '拒绝' : '允许一次', exact: true })
+    if (await answerButton.count()) {
+      await answerButton.click()
+      console.log(variant === 'acl' ? 'CLICKED reject' : 'CLICKED allow once')
       await page.waitForTimeout(1500)
     }
   } else {

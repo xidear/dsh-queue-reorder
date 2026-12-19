@@ -1,6 +1,6 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、保留图片/文件的文字编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与只读插件列表自动放行，和防御级“破甲”提示。
+DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、保留图片/文件的文字编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
 
 开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
@@ -27,9 +27,10 @@ DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提�
 2. 运行中：队首走“插话发送”路径，在下一个步骤边界进入当前回合；其余排队消息留在队列里，随后按原顺序继续。
 3. 空闲、刚点过 Stop 或重启后仍有排队消息：队首会开启一个新回合；剩余项会暂时让出队首位置并在队首被领取后原样放回，所以第一个步骤只领取队首，不会误把第二条一起带进本轮。
 4. 手势只作用于真实获得焦点的空输入框（无文字、无附件、非输入法组词、无修饰键、非长按重复），且要求至少有一条 Host 已确认的排队消息；“发送中…”本地回显本身不会触发。命令菜单打开时仍由原生菜单处理 `Enter`。
-5. 原生 `Cmd/Ctrl+Enter` 行为不变（运行中把所有排队消息一起插话发送）；队列下方的提示文案会显示“空输入框连按两次 Enter，提交队首消息”。
+5. 原生 `Cmd/Ctrl+Enter` 行为不变（运行中把所有排队消息一起插话发送）。队列下方不再显示说明文字。
+6. 在 **设置 → 通用设置 → 连按两次 Enter 提交队首**（或 **插件 → DSH 增强** 详情页）可打开/关闭该手势，默认开启；关闭后连按两次 `Enter` 不再提交队首。状态保存在 `$DSH_HOME/better-tools/queue-submit.json`。
 
-底层新增 Host `queueReorder/submitFirst` 方法（请求体仅 `{ sessionId }`）：在 Host 侧原子读取 `next-turn` 队首、移出并立即提交，不依赖客户端猜测队首 ID。
+底层新增 Host `queueReorder/submitFirst` 方法（请求体仅 `{ sessionId }`）：在 Host 侧原子读取 `next-turn` 队首、移出并立即提交，不依赖客户端猜测队首 ID。开关通过 `queueReorder/getQueueSubmitSettings` / `setQueueSubmitSettings` 读取与保存。
 
 ### 有旧队列时输入新消息并提交
 
@@ -121,7 +122,7 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 
 ## 11. 审批增强：看得懂、能区分轻重的放行
 
-原生审批卡把 `允许本次操作使用 danger-full-access 权限：plugin_manager {"action":"list_plugins","limit":100}. Profile changes persist across sessions; installed Host code runs outside the workspace sandbox.` 整段显示成一行，普通用户看不出实际要做什么，往往只能盲点“允许一次”。本插件不改变 DSH 的审批策略或授权语义，只在两处增强：
+原生审批卡把 `允许本次操作使用 danger-full-access 权限：plugin_manager {"action":"list_plugins","limit":100}. Profile changes persist across sessions; installed Host code runs outside the workspace sandbox.` 整段显示成一行，普通用户看不出实际要做什么，往往只能盲点“允许一次”。本插件不改变 DSH 的审批策略或授权语义，做了以下增强：
 
 1. **人话标题**：Host 在 `approval/request` 上以前置监听补全 `displayReason`。沙箱升权请求的标题变为“允许这次「列出已安装的插件」使用完全访问权限？”；会按 `plugin_manager` 的实际 action、`bash`/`pwsh`、文件读写等工具生成中英文标题。传给模型和审计日志的原始 `reason` 不变；非沙箱升权（如 Auto review 的 `ask`）不接管。
 2. **结构化审阅卡**：Client 以 `priority: -1` 注册 `conversation.approval.detail`，覆盖原生只显示 shell 命令的详情。卡片现在包括：
@@ -130,11 +131,15 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
    - “实际内容”：命令原文、补丁或要输入终端的文字；
    - “这次放行什么”：明确只影响本次调用、可以读写工作区外文件（完全访问时），不改变当前会话权限模式；并说明拒绝的后果；
    - “技术详情”：可展开查看工具名、原始 JSON 参数和工具给出的理由。`<summary>` 声明为按钮，按 `Enter` 只会展开详情而不会误触原生“允许”快捷键。
-   - 风险是根据动作类型与命令关键词给出的提示，不代替你的判断，也不会自动决定（自动放行见下条）。
-3. **只读插件列表自动放行一次**：`plugin_manager` 的 `list_plugins`、`list_bundles`、`list_version_exemptions` 只读动作如果是在走沙箱升权审批（`reason` 为 `escalate sandbox to ...`），且对应 `tool/call` 也是 `plugin_manager`，Host 前置监听直接返回 `allowed-once`，不再弹无意义的卡片。仍然经过 `ctx.approval.request`：日志照旧写 `approval/asked` + `approval/decided`（`allowed-once`），`approval` 策略 `never` 仍先于监听器拒绝。Auto review 的 `ask` 不匹配 `escalate sandbox to`，因此不被自动放行。
+   - 风险是根据动作类型与命令关键词给出的提示，不代替你的判断，也不会自动决定（自动放行见下条）；有 AI 解读时徽标会改用 AI 判断的严重程度。
+3. **真正读代码的 AI 实际行为解读（`bash` / `pwsh` / `terminal_send`）**：不再复述“工具给出的理由”，而是让当前会话所用的模型直接读命令和它调用的脚本代码，回答“具体会做什么”：
+   - Host 从命令里找出脚本文件（包括参数、`&`/`-File` 调用和脚本内部继续引用的脚本，最多 6 个），读取原始内容后**去掉注释、帮助块（如 PowerShell 的 `<# .SYNOPSIS ... #>`）**，保留字符串与行号，整段交给模型（默认每个脚本最多 80,000 字符）。因此注释写“只统计数量”、理由写“不会删除任何文件”都不会影响判断。
+   - 系统提示要求模型只以**可执行代码**为证据，把工具 `justification` / `description` 当作可能撒谎的声明：必须指出代码实际读/写了哪些路径、递归删除/覆盖/改权限等具体动作；若声明与代码不符，在“要注意”里直接指出；还要给出 2–6 步执行过程、读取与改动清单、`file:line + 实际代码 + 含义` 的证据、`low/medium/high` 严重度与置信度。
+   - 审阅卡顶部先显示“具体解读（AI）”、一句实际行为总结、与理由不一致的“要注意”、执行步骤、读取/改动清单和带行号的代码依据；成功后不再显示“可能写入或删除文件、也可能访问网络”这类通用句子，并把实际命令原文放在解读下方。模型只读代码、不执行命令；解读由当前会话的 provider/model 生成（`ctx.llm.stream`，默认 60 秒超时，额外消耗一次模型调用，不写入会话日志），失败或超时时自动退回上面的规则版审阅卡，不阻塞审批。
+4. **只读插件列表自动放行一次**：`plugin_manager` 的 `list_plugins`、`list_bundles`、`list_version_exemptions` 只读动作如果是在走沙箱升权审批（`reason` 为 `escalate sandbox to ...`），且对应 `tool/call` 也是 `plugin_manager`，Host 前置监听直接返回 `allowed-once`，不再弹无意义的卡片。仍然经过 `ctx.approval.request`：日志照旧写 `approval/asked` + `approval/decided`（`allowed-once`），`approval` 策略 `never` 仍先于监听器拒绝。Auto review 的 `ask` 不匹配 `escalate sandbox to`，因此不被自动放行。
    - 开关：打开 **设置 → 通用 → 会话偏好 → 只读插件列表自动放行**（或 **插件 → DSH 增强** 详情页）即可看到当前有效状态并切换；默认开启。关闭后只读列表仍会显示上面的增强审阅卡。
    - 也可以直接改 `$DSH_HOME/better-tools/approval-review.json`：`{"autoAllowReadOnly": false}` 关闭。每次审批时读取，改后立即生效、无需重启。文件不存在时默认开启；文件存在但内容损坏或字段不是布尔值时**保守关闭**（不自动放行，下一次审批直接显示审阅卡）。
-4. **保留原生回答语义**：不替换 `conversation.approval.card` Factory，保留原来的“拒绝 / 允许一次”、`Enter` 允许、`Esc` 拒绝、一次性授权、按钮禁用与竞态处理（仍由原生 UI 拥有）；插件只渲染详情，不参与作答。
+5. **保留原生回答语义**：不替换 `conversation.approval.card` Factory，保留原来的“拒绝 / 允许一次”、`Enter` 允许、`Esc` 拒绝、一次性授权、按钮禁用与竞态处理（仍由原生 UI 拥有）；插件只渲染详情，不参与作答。
 
 ## 兼容性
 
@@ -146,9 +151,9 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 node --test test/*.test.mjs
 ```
 
-测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-approval-ui.mjs` 验证审批卡与自动放行。
+测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
 
-当前单元测试 44 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 45 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 

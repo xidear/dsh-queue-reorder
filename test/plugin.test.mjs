@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  apply, approvalActionLabel, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, parseApprovalAnalysis, parseSandboxEscalation, stripScriptComments,
+  apply, approvalActionLabel, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, loadQueueSubmitSettings, parseApprovalAnalysis, parseSandboxEscalation, stripScriptComments,
 } from '../index.js'
 import {
   APPROVAL_ANALYSIS_GET_DESCRIPTOR,
   APPROVAL_REVIEW_GET_DESCRIPTOR,
   APPROVAL_REVIEW_SET_DESCRIPTOR,
+  QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR,
+  QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR,
   QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
   QUEUE_REORDER_DESCRIPTOR,
   TYPERT,
@@ -563,6 +565,43 @@ test('approval review settings default on, fail closed when malformed, and persi
   assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, autoAllowReadOnly: true })
   await assert.rejects(() => service.setApprovalReviewSettings({ autoAllowReadOnly: 'yes' }), TypeError)
   await assert.rejects(() => service.setApprovalReviewSettings({ autoAllowReadOnly: true, extra: true }), TypeError)
+})
+
+test('queue submit settings default on and persist through the service', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-submit-setting-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'queue-submit.json')
+  assert.deepEqual(loadQueueSubmitSettings(join(dir, 'missing.json')), { enabled: true })
+  await writeFile(file, JSON.stringify({ enabled: false }), 'utf8')
+  assert.deepEqual(loadQueueSubmitSettings(file), { enabled: false })
+  await writeFile(file, 'not json', 'utf8')
+  assert.deepEqual(loadQueueSubmitSettings(file), { enabled: true })
+  await writeFile(file, JSON.stringify({ enabled: 'no' }), 'utf8')
+  assert.deepEqual(loadQueueSubmitSettings(file), { enabled: true })
+  const service = createQueueReorderService({ get() { return undefined } }, {
+    queueSubmitFile: file,
+    approvalReviewFile: join(dir, 'missing-approval-review.json'),
+    defaultPermissionFile: join(dir, 'missing-default-permission.json'),
+    macrosFile: join(dir, 'missing-macros.json'),
+    workspaceModelsFile: join(dir, 'missing-workspace-models.json'),
+  })
+  assert.deepEqual(service.getQueueSubmitSettings(), { enabled: true })
+  assert.deepEqual(await service.setQueueSubmitSettings({ enabled: false }), { enabled: false })
+  assert.deepEqual(service.getQueueSubmitSettings(), { enabled: false })
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, enabled: false })
+  await Promise.all([
+    service.setQueueSubmitSettings({ enabled: true }),
+    service.setQueueSubmitSettings({ enabled: false }),
+    service.setQueueSubmitSettings({ enabled: true }),
+  ])
+  assert.deepEqual(service.getQueueSubmitSettings(), { enabled: true })
+  await assert.rejects(() => service.setQueueSubmitSettings({ enabled: 'yes' }), TypeError)
+  await assert.rejects(() => service.setQueueSubmitSettings({ enabled: true, extra: true }), TypeError)
+  await assert.rejects(() => service.setQueueSubmitSettings(null), TypeError)
+  const controller = new AbortController()
+  controller.abort(new Error('stop setting'))
+  await assert.rejects(() => service.setQueueSubmitSettings({ enabled: false }, controller.signal), /stop setting/)
+  assert.deepEqual(service.getQueueSubmitSettings(), { enabled: true })
 })
 
 test('approval script evidence strips misleading comments and follows referenced scripts', async (t) => {
@@ -1770,7 +1809,7 @@ test('apply wires workspace defaults into existing and created sessions and logs
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 17)
+  assert.equal(TYPERT.invocations.length, 19)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -1895,6 +1934,18 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.throws(() => approvalAnalysis.parameters[0].codec.create().parse({ sessionId: '', callId: 'c' }), TypeError)
   assert.throws(() => approvalAnalysis.parameters[0].codec.create().parse({ sessionId: 's', callId: 'c', extra: true }), TypeError)
   assert.deepEqual(approvalAnalysis.result.create().parse({ summary: 'x' }), { summary: 'x' })
+  const queueSubmitGet = TYPERT.invocations[17]
+  const queueSubmitSet = TYPERT.invocations[18]
+  assert.equal(queueSubmitGet, QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR)
+  assert.equal(queueSubmitSet, QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR)
+  assert.deepEqual([queueSubmitGet.method, queueSubmitSet.method], ['getQueueSubmitSettings', 'setQueueSubmitSettings'])
+  assert.equal(queueSubmitGet.parameters.length, 0)
+  assert.equal(queueSubmitSet.parameters[0].codec.mode, 'strict')
+  assert.deepEqual(queueSubmitSet.parameters[0].codec.create().parse({ enabled: false }), { enabled: false })
+  assert.throws(() => queueSubmitSet.parameters[0].codec.create().parse({ enabled: 'yes' }), TypeError)
+  assert.throws(() => queueSubmitSet.parameters[0].codec.create().parse({ enabled: true, extra: true }), TypeError)
+  assert.deepEqual(queueSubmitGet.result.create().parse({ enabled: true }), { enabled: true })
+  assert.deepEqual(queueSubmitSet.result.create().parse({ enabled: false }), { enabled: false })
 })
 
 test('the Client factory mounts the matching Remote and replaces the queue dock', async () => {
@@ -1917,6 +1968,8 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   let deletedMacroRequest
   let savedPermissionRequest
   let savedApprovalReviewRequest
+  let savedQueueSubmitRequest
+  let queueSubmitEnabled = true
   let approvalAnalysisRequest
   let searchRequest
   let searchSignal
@@ -2079,6 +2132,12 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
       approvalAnalysisRequest = request
       return { ok: true, value: null }
     },
+    getQueueSubmitSettings: async () => ({ ok: true, value: { enabled: queueSubmitEnabled } }),
+    setQueueSubmitSettings: async (request) => {
+      savedQueueSubmitRequest = request
+      queueSubmitEnabled = request.enabled
+      return { ok: true, value: { enabled: request.enabled } }
+    },
     steer: async (request) => {
       steeredRequest = request
       return { ok: true, value: { accepted: true } }
@@ -2102,11 +2161,12 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 17)
+  assert.equal(mounted.descriptors.length, 19)
   assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
     'getDefaultPermission', 'setDefaultPermission', 'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
     'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment', 'getApprovalAnalysis',
+    'getQueueSubmitSettings', 'setQueueSubmitSettings',
   ])
   assert.equal(mounted.descriptors[0].service, 'queueReorder')
   assert.equal(mounted.descriptors[0].method, 'move')
@@ -2162,11 +2222,21 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(mounted.descriptors[16].parameters[0].codec.create().parse({ sessionId: 's', callId: 'c' }), { sessionId: 's', callId: 'c' })
   assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ sessionId: 's' }), TypeError)
   assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ sessionId: 's', callId: 'c', extra: true }), TypeError)
+  assert.equal(mounted.descriptors[17].method, 'getQueueSubmitSettings')
+  assert.equal(mounted.descriptors[17].parameters.length, 0)
+  assert.equal(mounted.descriptors[18].method, 'setQueueSubmitSettings')
+  assert.deepEqual(mounted.descriptors[18].parameters[0].codec.create().parse({ enabled: false }), { enabled: false })
+  assert.throws(() => mounted.descriptors[18].parameters[0].codec.create().parse({ enabled: 'yes' }), TypeError)
+  assert.throws(() => mounted.descriptors[18].parameters[0].codec.create().parse({ enabled: true, extra: true }), TypeError)
   assert.equal(localeRegistration.namespace, 'queueReorder')
   assert.equal(typeof localeRegistration.dicts.zh['queue.dragHint'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['queue.dragHint'], 'string')
-  assert.equal(typeof localeRegistration.dicts.zh['queue.submitFirstHint'], 'string')
-  assert.equal(typeof localeRegistration.dicts.en['queue.submitFirstHint'], 'string')
+  assert.equal(typeof localeRegistration.dicts.zh['queue.edit.composerHint'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['queue.edit.composerHint'], 'string')
+  assert.equal(typeof localeRegistration.dicts.zh['queueSubmitSetting.title'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['queueSubmitSetting.title'], 'string')
+  assert.equal(typeof localeRegistration.dicts.zh['queueSubmitSetting.description'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['queueSubmitSetting.description'], 'string')
   assert.equal(typeof localeRegistration.dicts.zh['permissions.title'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['permissions.title'], 'string')
   assert.ok(dictionaryDisposer)
@@ -2180,13 +2250,14 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(menuActions[0].label, 'queueReorder:workspaceModel.menu')
   assert.equal(typeof menuActions[0].run, 'function')
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
-    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
+    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
     'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
   const permissionRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-default-permission')
   const approvalSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-review')
+  const queueSubmitSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-queue-submit')
   const bundleConfigRegistration = slotRegistrations.find(entry => entry.options.name === 'plugins.bundle.config')
   const queueRegistration = slotRegistrations.find(entry => entry.options.id === 'queue')
   const macroRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.input.left')
@@ -2195,6 +2266,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const approvalDetailRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.approval.detail')
   assert.ok(permissionRegistration)
   assert.ok(approvalSettingRegistration)
+  assert.ok(queueSubmitSettingRegistration)
   assert.ok(bundleConfigRegistration)
   assert.ok(queueRegistration)
   assert.ok(macroRegistration)
@@ -2232,6 +2304,8 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const bundleConfigInjected = bundleConfigRegistration.options.inject()
   assert.equal(typeof bundleConfigInjected.loadDefaultPermission, 'function')
   assert.equal(typeof bundleConfigInjected.loadApprovalReviewSettings, 'function')
+  assert.equal(typeof bundleConfigInjected.loadQueueSubmitSettings, 'function')
+  assert.equal(typeof bundleConfigInjected.saveQueueSubmitSettings, 'function')
   const permissionInjected = permissionRegistration.options.inject()
   assert.equal((await permissionInjected.loadDefaultPermission()).value, 'auto')
   assert.equal((await permissionInjected.saveDefaultPermission('auto')).value, 'auto')
@@ -2244,6 +2318,17 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(await approvalSettingInjected.loadApprovalReviewSettings(), { autoAllowReadOnly: true })
   assert.deepEqual(await approvalSettingInjected.saveApprovalReviewSettings(false), { autoAllowReadOnly: false })
   assert.deepEqual(savedApprovalReviewRequest, { autoAllowReadOnly: false })
+  assert.equal(queueSubmitSettingRegistration.options.name, 'settings.general.group.display.item')
+  assert.equal(queueSubmitSettingRegistration.options.order, 3)
+  assert.equal(queueSubmitSettingRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof queueSubmitSettingRegistration.component, 'function')
+  const queueSubmitSettingInjected = queueSubmitSettingRegistration.options.inject()
+  assert.deepEqual(await queueSubmitSettingInjected.loadQueueSubmitSettings(), { enabled: true })
+  assert.deepEqual(await queueSubmitSettingInjected.saveQueueSubmitSettings(false), { enabled: false })
+  assert.deepEqual(savedQueueSubmitRequest, { enabled: false })
+  assert.equal(queueRegistration.options.inject('session-toggle').isSubmitFirstEnabled(), false)
+  assert.deepEqual(await queueSubmitSettingInjected.loadQueueSubmitSettings(), { enabled: false })
+  assert.deepEqual(await queueSubmitSettingInjected.saveQueueSubmitSettings(true), { enabled: true })
   assert.equal(queueRegistration.options.id, 'queue')
   assert.equal(queueRegistration.options.order, 20)
   assert.equal(queueRegistration.options.priority, -1)
@@ -2275,6 +2360,8 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(typeof injected.moveQueueItem, 'function')
   assert.equal(typeof injected.steerQueueItem, 'function')
   assert.equal(typeof injected.submitFirstQueueItem, 'function')
+  assert.equal(typeof injected.isSubmitFirstEnabled, 'function')
+  assert.equal(injected.isSubmitFirstEnabled(), true)
   await injected.editQueueItem('message-1', 'new text')
   assert.deepEqual(editedRequest, { sessionId: 'session-1', itemId: 'message-1', text: 'new text' })
   await injected.steerQueueItem('message-1')
