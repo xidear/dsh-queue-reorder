@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { readFileSync, statSync } from 'node:fs'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { runMechanicalChecks } from './approval-mechanical.js'
@@ -250,14 +251,290 @@ function sameWorkspacePath(left, right) {
   return left.replaceAll('\\', '/').toLowerCase() === right.replaceAll('\\', '/').toLowerCase()
 }
 
-function assertDefaultPermissionRequest(request) {
-  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
-    throw new TypeError('queueReorder: default permission request must be an object')
+export const AUTO_PERMISSION_PRESET = 'auto'
+/** DSH's settings row has no badge slot, so the experimental marker is part of the label. */
+export const AUTO_PERMISSION_LABEL = '自动审查 (EXP)'
+const AUTO_PERMISSION_SPEC = Object.freeze({ sandbox: 'danger-full-access', approval: 'ask' })
+const PERMISSION_PRESET_PATCH = Symbol.for('dsh-queue-reorder.permission-preset-patch')
+
+/**
+ * Make the reserved Auto preset resolvable on an instance even before the
+ * Auto-review integration registers it or when it has been disabled. The
+ * property is non-enumerable so configured-preset enumerations (and therefore
+ * the native option lists / names getter) keep treating Auto as opt-in.
+ */
+export function ensureAutoPermissionPreset(service) {
+  const presets = service?.presets
+  if (presets === null || typeof presets !== 'object' || Object.hasOwn(presets, AUTO_PERMISSION_PRESET)) return false
+  const next = { ...presets }
+  Object.defineProperty(next, AUTO_PERMISSION_PRESET, {
+    value: { ...AUTO_PERMISSION_SPEC },
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  })
+  service.presets = next
+  return true
+}
+
+function presentPermissionOption(option) {
+  return option !== null && typeof option === 'object' && option.value === AUTO_PERMISSION_PRESET
+    ? { ...option, name: AUTO_PERMISSION_LABEL }
+    : option
+}
+
+/**
+ * The native General-settings row reads `catalog.defaultOptions`, which DSH
+ * keeps to configured presets only. Add the live Auto preset there (and use a
+ * label carrying EXP) without changing the current-session picker's list.
+ */
+export function augmentPermissionCatalog(catalog) {
+  if (catalog === null || typeof catalog !== 'object') return catalog
+  const rawOptions = Array.isArray(catalog.options) ? catalog.options : []
+  const rawDefaultOptions = Array.isArray(catalog.defaultOptions) ? catalog.defaultOptions : []
+  const options = rawOptions.map(presentPermissionOption)
+  let defaultOptions = rawDefaultOptions.map(presentPermissionOption)
+  const autoOption = options.find(option => option?.value === AUTO_PERMISSION_PRESET)
+  if (!defaultOptions.some(option => option?.value === AUTO_PERMISSION_PRESET)
+    && (autoOption !== undefined || catalog.defaultPreset === AUTO_PERMISSION_PRESET)) {
+    defaultOptions = [...defaultOptions, { ...(autoOption ?? { value: AUTO_PERMISSION_PRESET }), name: AUTO_PERMISSION_LABEL }]
   }
-  for (const key of Object.keys(request)) {
-    if (key !== 'value') throw new TypeError(`queueReorder: unexpected default permission request field "${key}"`)
+  return { ...catalog, options, defaultOptions }
+}
+
+function loadPermissionPresetClass() {
+  try {
+    const installDir = process.env.DSH_INSTALL_DIR
+    if (typeof installDir !== 'string' || installDir === '') return undefined
+    const require = createRequire(path.join(installDir, 'package.json'))
+    const loaded = require(require.resolve('@deepseek-ai/dsh-permission-presets'))
+    const candidate = loaded?.default ?? loaded?.PermissionPresetService
+    return typeof candidate === 'function' ? candidate : undefined
+  } catch {
+    return undefined
   }
-  if (typeof request.value !== 'string') throw new TypeError('queueReorder: default permission value must be a string')
+}
+
+function permissionPresetEntry(ctx) {
+  try {
+    const loader = ctx?.get?.('loader') ?? ctx?.loader
+    if (loader === undefined || typeof loader.entries !== 'function') return undefined
+    for (const entry of loader.entries()) {
+      if (entry?.options?.name === '@deepseek-ai/dsh-permission-presets') return entry
+    }
+  } catch {
+    // The loader is optional for a unit-test context.
+  }
+  return undefined
+}
+
+function loadedPermissionPresetClass(ctx) {
+  const entry = permissionPresetEntry(ctx)
+  if (entry === undefined) return undefined
+  const fromNamespace = entry.moduleNamespace?.default ?? entry.moduleNamespace?.PermissionPresetService
+  if (typeof fromNamespace === 'function') return fromNamespace
+  const callback = entry.fiber?.runtime?.callback
+  return typeof callback === 'function' && callback.name === 'PermissionPresetService' ? callback : undefined
+}
+
+/** Patch one PermissionPresetService prototype (idempotent). */
+export function patchPermissionPresetPrototype(proto) {
+  if (proto === null || proto === undefined) return undefined
+  if (proto[PERMISSION_PRESET_PATCH] !== undefined) return proto[PERMISSION_PRESET_PATCH]
+  const originalResolve = proto.resolve
+  const originalCatalog = proto.catalog
+  const originalPinInitialPermission = proto.pinInitialPermission
+  if (typeof originalResolve !== 'function' || typeof originalCatalog !== 'function'
+    || typeof originalPinInitialPermission !== 'function') return undefined
+  const resolve = function resolveWithAuto(name) {
+    if (name === AUTO_PERMISSION_PRESET) ensureAutoPermissionPreset(this)
+    return originalResolve.call(this, name)
+  }
+  const catalog = function catalogWithAutoDefault() {
+    ensureAutoPermissionPreset(this)
+    return augmentPermissionCatalog(originalCatalog.call(this))
+  }
+  const pinInitialPermission = function pinInitialPermissionWithAutoDefault(session) {
+    ensureAutoPermissionPreset(this)
+    if (this.autoAdmit !== undefined) return originalPinInitialPermission.call(this, session)
+    // The integration registers after this service is active; a restored or
+    // newly pinned Auto session may be initialized in that short window.
+    this.autoAdmit = () => {}
+    try {
+      return originalPinInitialPermission.call(this, session)
+    } finally {
+      this.autoAdmit = undefined
+    }
+  }
+  proto.resolve = resolve
+  proto.catalog = catalog
+  proto.pinInitialPermission = pinInitialPermission
+  const patch = {
+    restore() {
+      if (proto.resolve === resolve) proto.resolve = originalResolve
+      if (proto.catalog === catalog) proto.catalog = originalCatalog
+      if (proto.pinInitialPermission === pinInitialPermission) proto.pinInitialPermission = originalPinInitialPermission
+      if (proto[PERMISSION_PRESET_PATCH] === patch) delete proto[PERMISSION_PRESET_PATCH]
+    },
+  }
+  proto[PERMISSION_PRESET_PATCH] = patch
+  return patch
+}
+
+/**
+ * Teach the installed permission-preset service to resolve Auto as a default
+ * before the Auto-review contribution has registered. DSH 0.3.0-rc.4 rejects
+ * `defaultPreset: "auto"` from the settings file at construction time and in
+ * its defaultSettings check; the non-enumerable preset plus these thin
+ * wrappers keep the native service (and its settings UI) in charge.
+ */
+export function patchPermissionPresetClass(ctx) {
+  const PermissionPresetService = loadedPermissionPresetClass(ctx) ?? loadPermissionPresetClass()
+  return patchPermissionPresetPrototype(PermissionPresetService?.prototype)
+}
+
+function permissionSettingDescriptor(settings) {
+  try {
+    const descriptors = settings?.describe?.()
+    if (!Array.isArray(descriptors)) return undefined
+    return descriptors.find(descriptor => descriptor?.ns === 'permission')
+  } catch {
+    return undefined
+  }
+}
+
+async function retireLegacyPermissionFile(file, raw) {
+  const backup = `${file}.migrated`
+  try {
+    await rename(file, backup)
+    return
+  } catch {
+    // Try a copy-and-unlink fallback for platforms where rename cannot replace.
+  }
+  try {
+    await writeFile(backup, raw, 'utf8')
+    await unlink(file)
+  } catch {
+    // A leftover legacy file is harmless: a native explicit default wins on the next try.
+  }
+}
+
+/**
+ * Move the 1.3-era plugin-owned new-session default into DSH's own
+ * `permission.defaultPreset` setting once, then retire the old file.
+ */
+export async function migrateLegacyDefaultPermission({ settings, service, file, warn = () => {} }) {
+  let raw
+  try {
+    raw = await readFile(file, 'utf8')
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false
+    throw error
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    warn('queue-reorder: ignored an unreadable legacy default-permission.json')
+    return false
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.defaultPermission !== 'string') {
+    warn('queue-reorder: ignored an invalid legacy default-permission.json')
+    return false
+  }
+  const value = parsed.defaultPermission
+  const descriptor = permissionSettingDescriptor(settings)
+  const user = descriptor?.user
+  const explicit = user !== null && typeof user === 'object' && Object.hasOwn(user, 'defaultPreset')
+  let migrated = false
+  if (!explicit && value !== '') {
+    if (service.names.includes(value)) {
+      await settings.mutate('permission', [{ op: 'set', path: ['defaultPreset'], value }])
+      migrated = true
+    } else {
+      warn(`queue-reorder: legacy default permission "${value}" is unavailable; using the DSH default`)
+    }
+  }
+  await retireLegacyPermissionFile(file, raw)
+  return migrated
+}
+
+/**
+ * DSH keeps `defaultPreset: "auto"` only while the Auto-review integration
+ * exists. When that integration is disabled, fall back to the first
+ * configured default instead of leaving a setting DSH cannot resolve.
+ */
+export async function reconcileUnavailableAutoDefault({ settings, service, warn = () => {} }) {
+  const descriptor = permissionSettingDescriptor(settings)
+  const value = descriptor?.value
+  if (value === null || typeof value !== 'object' || value.defaultPreset !== AUTO_PERMISSION_PRESET) return false
+  if (service.names.includes(AUTO_PERMISSION_PRESET)) return false
+  const preferred = ['workspace-write', 'danger-full-access', 'read-only']
+  const fallback = preferred.find(name => service.names.includes(name))
+    ?? service.names.find(name => name !== 'custom')
+  if (fallback === undefined) return false
+  await settings.mutate('permission', [{ op: 'set', path: ['defaultPreset'], value: fallback }])
+  warn(`queue-reorder: default permission "auto" is unavailable; switched to "${fallback}"`)
+  return true
+}
+
+function autoReviewEntryConfigured(ctx) {
+  try {
+    const loader = typeof ctx.get === 'function' ? (ctx.get('loader') ?? ctx.loader) : ctx.loader
+    if (loader === undefined || typeof loader.entries !== 'function') return false
+    for (const entry of loader.entries()) {
+      if (entry?.options?.name === '@deepseek-ai/dsh-experimental-auto-review') return true
+    }
+  } catch {
+    // The loader is optional for a unit-test context.
+  }
+  return false
+}
+
+function installAutoPermissionDefaultBridge(ctx) {
+  if (typeof ctx.inject !== 'function') return
+  ctx.inject(['permissionPresets', 'settings'], (scope) => {
+    const service = scope.permissionPresets ?? scope.get?.('permissionPresets')
+    const settings = scope.settings ?? scope.get?.('settings')
+    if (service === undefined || settings === undefined) return
+    ensureAutoPermissionPreset(service)
+    let disposed = false
+    let chain = Promise.resolve()
+    const warn = (message) => {
+      if (ctx.logger !== undefined && typeof ctx.logger.warn === 'function') ctx.logger.warn(message)
+      else console.warn(message)
+    }
+    const enqueue = (operation) => {
+      chain = chain.then(operation).catch((error) => {
+        warn(`queue-reorder: could not update the DSH default permission: ${error instanceof Error ? error.message : String(error)}`)
+      })
+    }
+    enqueue(async () => {
+      // Auto-review activates right after this service; wait briefly when its
+      // entry exists so "auto" is not mistaken for an unavailable preset.
+      if (autoReviewEntryConfigured(ctx)) {
+        const deadline = Date.now() + 2000
+        while (!disposed && !service.names.includes(AUTO_PERMISSION_PRESET) && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
+      }
+      if (disposed) return
+      await migrateLegacyDefaultPermission({ settings, service, file: defaultDefaultPermissionFile(), warn })
+      if (disposed) return
+      await reconcileUnavailableAutoDefault({ settings, service, warn })
+    })
+    const off = typeof scope.on === 'function'
+      ? scope.on('permission-presets/catalog-changed', () => {
+          if (!disposed) enqueue(() => reconcileUnavailableAutoDefault({ settings, service, warn }))
+        })
+      : undefined
+    if (typeof scope.effect === 'function') {
+      scope.effect(() => () => {
+        disposed = true
+        if (typeof off === 'function') off()
+      }, 'queue-reorder: DSH auto default bridge')
+    }
+  })
 }
 
 export function classifyFollowUp(text) {
@@ -483,29 +760,16 @@ function assertSearchSessionsRequest(request) {
 
 export function createQueueReorderService(ctx, options = {}) {
   const macrosFile = options.macrosFile ?? defaultMacrosFile()
-  const defaultPermissionFile = options.defaultPermissionFile ?? defaultDefaultPermissionFile()
   const workspaceModelsFile = options.workspaceModelsFile ?? defaultWorkspaceModelsFile()
   const approvalReviewFile = options.approvalReviewFile ?? defaultApprovalReviewFile()
   const queueSubmitFile = options.queueSubmitFile ?? defaultQueueSubmitFile()
   const approvalAnalyses = options.approvalAnalyses ?? new Map()
   let macrosCache
   let macroQueue = Promise.resolve()
-  let permissionQueue = Promise.resolve()
-  let defaultPermission = ''
   let workspaceModelQueue = Promise.resolve()
   let approvalReviewQueue = Promise.resolve()
   let queueSubmitQueue = Promise.resolve()
   let workspaceModels = {}
-
-  try {
-    const parsed = JSON.parse(readFileSync(defaultPermissionFile, 'utf8'))
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.defaultPermission !== 'string') {
-      throw new Error('queueReorder: default-permission file must contain a defaultPermission string')
-    }
-    defaultPermission = parsed.defaultPermission
-  } catch (error) {
-    if (error === null || typeof error !== 'object' || error.code !== 'ENOENT') throw error
-  }
 
   try {
     workspaceModels = parseWorkspaceModels(JSON.parse(readFileSync(workspaceModelsFile, 'utf8')))
@@ -516,12 +780,6 @@ export function createQueueReorderService(ctx, options = {}) {
   const runMacroOperation = (operation) => {
     const next = macroQueue.then(operation, operation)
     macroQueue = next.then(() => undefined, () => undefined)
-    return next
-  }
-
-  const runPermissionOperation = (operation) => {
-    const next = permissionQueue.then(operation, operation)
-    permissionQueue = next.then(() => undefined, () => undefined)
     return next
   }
 
@@ -541,30 +799,6 @@ export function createQueueReorderService(ctx, options = {}) {
     const next = queueSubmitQueue.then(operation, operation)
     queueSubmitQueue = next.then(() => undefined, () => undefined)
     return next
-  }
-
-  const permissionState = () => {
-    const presets = ctx.get('permissionPresets')
-    if (presets === undefined) {
-      return { value: defaultPermission, options: [], nativeDefault: '', available: defaultPermission === '' }
-    }
-    const catalog = presets.catalog()
-    const options = catalog.options.map(option => ({
-      value: option.value,
-      name: option.name,
-      ...(option.description === undefined ? {} : { description: option.description }),
-    }))
-    return {
-      value: defaultPermission,
-      options,
-      nativeDefault: catalog.defaultPreset,
-      available: defaultPermission === '' || options.some(option => option.value === defaultPermission),
-    }
-  }
-
-  const warnPermission = (message) => {
-    if (ctx.logger !== undefined && typeof ctx.logger.warn === 'function') ctx.logger.warn(message)
-    else console.warn(message)
   }
 
   const isBlankMainSession = (agent) => {
@@ -712,46 +946,6 @@ export function createQueueReorderService(ctx, options = {}) {
       selection: selection === undefined ? null : { ...selection },
       catalog,
     }
-  }
-
-  const applyBlankSessionPermission = (agent) => {
-    const presets = ctx.get('permissionPresets')
-    if (presets === undefined || !isBlankMainSession(agent)) return false
-    let target = defaultPermission
-    if (target === '' || !presets.names.includes(target)) {
-      const fallback = presets.catalog().defaultPreset
-      if (target !== '') {
-        warnPermission(`queue-reorder: default permission "${target}" is unavailable; session "${agent.id}" uses the DSH default "${fallback}"`)
-      }
-      target = fallback
-    }
-    if (target === '') return false
-    presets.set(agent.session, target)
-    return true
-  }
-
-  const writeDefaultPermission = async (value) => {
-    const presets = ctx.get('permissionPresets')
-    if (presets === undefined) throw new Error('queueReorder: permission presets are unavailable')
-    if (value !== '' && !presets.names.includes(value)) {
-      throw new RangeError(`queueReorder: unknown permission preset "${value}"`)
-    }
-    await mkdir(path.dirname(defaultPermissionFile), { recursive: true })
-    const temporary = `${defaultPermissionFile}.${process.pid}.${randomUUID()}.tmp`
-    await writeFile(temporary, JSON.stringify({ version: 1, defaultPermission: value }, null, 2), 'utf8')
-    await rename(temporary, defaultPermissionFile)
-    defaultPermission = value
-    const agents = ctx.get('agents')
-    if (agents !== undefined && typeof agents.list === 'function') {
-      for (const agent of agents.list()) {
-        try {
-          applyBlankSessionPermission(agent)
-        } catch (error) {
-          warnPermission(`queue-reorder: could not apply default permission to session "${agent.id}": ${error instanceof Error ? error.message : String(error)}`)
-        }
-      }
-    }
-    return permissionState()
   }
 
   const readMacros = async () => {
@@ -1022,17 +1216,6 @@ export function createQueueReorderService(ctx, options = {}) {
         hasMore,
       }
     },
-    getDefaultPermission() {
-      return permissionState()
-    },
-    async setDefaultPermission(request, signal) {
-      assertDefaultPermissionRequest(request)
-      signal?.throwIfAborted()
-      return runPermissionOperation(async () => {
-        signal?.throwIfAborted()
-        return writeDefaultPermission(request.value)
-      })
-    },
     async getApprovalReviewSettings() {
       const settings = readApprovalReviewSettings(approvalReviewFile)
       let catalog = { groups: [], failures: [], default: null }
@@ -1085,9 +1268,6 @@ export function createQueueReorderService(ctx, options = {}) {
     getApprovalAnalysis(request) {
       assertApprovalAnalysisRequest(request)
       return approvalAnalyses.get(approvalAnalysisKey(request.sessionId, request.callId)) ?? null
-    },
-    applyDefaultPermission(agent) {
-      return applyBlankSessionPermission(agent)
     },
     async getWorkspaceDefaultModel(request, signal) {
       assertWorkspaceModelGetRequest(request)
@@ -1891,11 +2071,48 @@ export function createApprovalReviewHandler(options = {}) {
 }
 
 export function apply(ctx) {
-  console.error('[queue-reorder-probe] apply; permissionPresets=' + (ctx.get('permissionPresets') !== undefined))
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => {
+      let patch = patchPermissionPresetClass(ctx)
+      let stopWatching
+      const permissionEntry = permissionPresetEntry(ctx)
+      // If the permission service already ran its constructor before this
+      // plugin loaded, DSH marked that fiber FAILED on `defaultPreset: auto`.
+      // The prototype is patched now, so retry the same entry once.
+      if (patch !== undefined && permissionEntry?.fiber?.state === 3) {
+        Promise.resolve()
+          .then(() => permissionEntry.fiber.update(permissionEntry.options.config, true))
+          .catch((error) => {
+            const message = `queue-reorder: could not reactivate the DSH permission service: ${error instanceof Error ? error.message : String(error)}`
+            if (ctx.logger !== undefined && typeof ctx.logger.warn === 'function') ctx.logger.warn(message)
+            else console.warn(message)
+          })
+      }
+      if (patch === undefined && typeof ctx.on === 'function') {
+        // The permission entry may not have imported its module yet.
+        stopWatching = ctx.on('internal/plugin', (fiber) => {
+          if (patch !== undefined) return
+          const proto = fiber?.runtime?.callback?.prototype
+          if (proto !== null && proto !== undefined
+            && typeof proto.catalog === 'function' && typeof proto.resolve === 'function'
+            && typeof proto.pinInitialPermission === 'function') {
+            patch = patchPermissionPresetPrototype(proto)
+          }
+        })
+      }
+      return () => {
+        if (typeof stopWatching === 'function') stopWatching()
+        patch?.restore()
+      }
+    }, 'queue-reorder: Auto default permission compatibility')
+  } else {
+    patchPermissionPresetClass(ctx)
+  }
   const approvalAnalyses = new Map()
   const approvalReviewFile = defaultApprovalReviewFile()
   const service = createQueueReorderService(ctx, { approvalAnalyses, approvalReviewFile })
   ctx.provide(SERVICE_KEY, service)
+  installAutoPermissionDefaultBridge(ctx)
   const objectiveGuard = createObjectiveGuard(ctx)
   const warn = (message) => {
     console.warn(message)
@@ -1929,13 +2146,6 @@ export function apply(ctx) {
     objectiveGuard.seedAgent(agent)
     installInboxPreservation(agent)
     installFollowupPriority(agent)
-    try {
-      service.applyDefaultPermission(agent)
-    } catch (error) {
-      const message = `queue-reorder: could not apply default permission to session "${agent.id}": ${error instanceof Error ? error.message : String(error)}`
-      if (ctx.logger !== undefined && typeof ctx.logger.warn === 'function') ctx.logger.warn(message)
-      else console.warn(message)
-    }
     try {
       await service.applyWorkspaceDefaultModel(agent)
     } catch (error) {

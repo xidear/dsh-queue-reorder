@@ -1,11 +1,21 @@
 # 验证记录
 
-最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑（不覆盖现有草稿），修复空闲旧队列下输入并提交新消息却先发送旧队首的问题，以及审批增强（人话标题、结构化审阅卡、AI 读代码解读、只读插件列表自动放行）。`node test/plugin.test.mjs` **48 / 48 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了图片/文件排队消息的输入框编辑、正常输入提交（Stop 后空闲与完整重启后两种场景）、连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡和自动放行（见下文）。下面的 24 / 24、32 / 32、38 / 38、40 / 40 为各阶段历史记录。
+最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑（不覆盖现有草稿），修复空闲旧队列下输入并提交新消息却先发送旧队首的问题，以及审批增强（人话标题、结构化审阅卡、AI 读代码解读、只读插件列表自动放行）。`node test/plugin.test.mjs` **50 / 50 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了图片/文件排队消息的输入框编辑、正常输入提交（Stop 后空闲与完整重启后两种场景）、连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡和自动放行（见下文）。下面的 24 / 24、32 / 32、38 / 38、40 / 40 为各阶段历史记录。
 
 环境：Windows，DSH `0.3.0-rc.4`（安装包 `app.asar` 源码与独立 CLI）。单元测试 `node --test test/plugin.test.mjs`：**24 / 24 通过**（2026-12-19；包含正常关闭队列修复、默认权限）。
 
 后续修复（2026-12-19）：`node --test test/plugin.test.mjs` **32 / 32 通过**。本轮修复覆盖 invocation-bound `remoteAccess` 会话过滤、跨页补齐可见搜索结果、已开始会话不被工作区默认模型覆盖、Typert/Client 过时断言，以及隔离测试目录白名单。并用安装包内 Cordis 4.2.1 运行时复核了普通 service 经 Cordis tracker 后可在 Remote 方法中读取调用绑定的 `this.ctx`。以下各节中的 24 / 24 是当时阶段的历史记录。
 
+## 2026-12-20 原生“会话默认权限”增加“自动审查 (EXP)”
+
+- 目标：不再渲染插件自己的“新会话默认权限”下拉框（`settings.general.group.display.item` 的 `queue-reorder-default-permission` 注册已删除）；让 DSH 原生 **设置 → 通用设置 → 会话默认权限** 的菜单多出 `自动审查 (EXP)`。选择直接保存为原生 `permission.defaultPreset`，不再写插件自己的 `default-permission.json`。
+- 单测：`node test/plugin.test.mjs` **50 / 50 通过**。新增覆盖权限目录注入自动审查选项与 EXP 标签、不可用/已包含时不重复、隐藏式 `auto` 预设 spec 不污染配置表、为存储的 `auto` 默认补丁原型、旧 `default-permission.json` → 原生设置的一次性迁移（尊重原生显式值、跳过不可用值）、自动审查被禁用时回退到 `workspace-write`。
+- 隔离实测环境：`DSH_HOME=.testhome-perm/.dsh`、profile `headsubmit`、端口 `60391`，用安装包内 DSH `0.3.0-rc.4` 启动；Edge 159 headless（CDP `9224`）以 1280×900 驱动真实页面；未触碰 Desktop profile 或正在使用的会话。
+- 菜单与持久化：打开原生“会话默认权限”菜单，选项为“仅可查看 / 工作区内修改 / 完全权限 / 自动审查 (EXP)”。选择“工作区内修改”再选回“自动审查 (EXP)”均成功；设置按钮显示“自动审查 (EXP)”，profile `cordis.patch.yml` 的 `permission.defaultPreset` 最终为 `auto`。页面中“新会话默认权限”文字计数 0、旧 `<select aria-label="新会话默认权限">` 计数 0，控制台 0 error。截图见 `artifacts/native-permission-settings.png`。
+- 还原验证：先用“仅可查看”默认启动，再在原生菜单切到“自动审查 (EXP)”，新建空白会话的输入框权限控件显示“自动审查”（`aria-label="访问模式，当前：自动审查"`），新会话日志 `permission/preset=auto`、`sandbox/mode=danger-full-access`、`approval/policy=ask`。截图见 `artifacts/native-permission-new-session.png`。在 `defaultPreset: auto` 的纯重启（Host 退出后重启）中，DSH 的 permission 服务正常激活，Host stderr 为空。
+- 迁移：删除原生 permission override 并写入旧版 `better-tools/default-permission.json = {"version":1,"defaultPermission":"read-only"}` 后重启；首次启动后 profile 的 `permission.defaultPreset` 变为 `read-only`，旧文件改名为 `default-permission.json.migrated`，Host stderr 为空。
+- 禁用自动审查的兜底：把 auto-review bundle 从测试 profile 的 bundle 列表移除并以 `defaultPreset: auto` 重启；Host 启动后把默认回退为 `workspace-write`，stderr 为空，原生会话默认权限 UI 仍可用。
+- 验证脚本：`scripts/verify-native-permission-setting.mjs`；隔离启动脚本 `scripts/start-perm-host.ps1`（默认指向被 git 忽略的 `.testhome-perm/.dsh`）。
 ## 实际运行实例
 
 - 隔离 profile：`queuetest`（桌面 profile 之外）。为不干扰正在使用的 Desktop 实例，测试宿主的 `DSH_HOME` 指向 `D:/works/make-my-dsh-better/.testhome/.dsh`：复制 sessions / storages，profiles / attachments / docs / skills 用只读联接；sessions 是独立副本。

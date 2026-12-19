@@ -674,19 +674,6 @@ export const SEARCH_SESSIONS_DESCRIPTOR = Object.freeze({
   result: macroResultCodec('SearchSessionsResult'),
 })
 
-export function createDefaultPermissionSetRequestSchema() {
-  return {
-    parse(value) {
-      if (!isRecord(value)) throw new TypeError('queueReorder: default permission request must be an object')
-      for (const key of Object.keys(value)) {
-        if (key !== 'value') throw new TypeError(`queueReorder: unexpected default permission request field "${key}"`)
-      }
-      if (typeof value.value !== 'string') throw new TypeError('queueReorder: default permission value must be a string')
-      return { value: value.value }
-    },
-  }
-}
-
 export function createWorkspaceModelGetRequestSchema() {
   return {
     parse(value) {
@@ -745,49 +732,6 @@ export function createWorkspaceModelSetRequestSchema() {
     },
   }
 }
-
-const defaultPermissionSetRequestCodec = Object.freeze({
-  mode: 'strict',
-  typeSymbol: 'dsh-queue-reorder#DefaultPermissionSetRequest',
-  description: 'The preset key to apply to new sessions, or an empty string to follow the DSH default.',
-  create: createDefaultPermissionSetRequestSchema,
-  jsonSchema: {
-    type: 'object',
-    properties: { value: { type: 'string' } },
-    required: ['value'],
-    additionalProperties: false,
-  },
-})
-
-export const DEFAULT_PERMISSION_GET_DESCRIPTOR = Object.freeze({
-  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getDefaultPermission`,
-  service: QUEUE_REORDER_SERVICE,
-  namespace: QUEUE_REORDER_SERVICE,
-  method: 'getDefaultPermission',
-  description: 'Read the plugin default permission for new sessions and the currently selectable permission presets.',
-  invocation: { kind: 'direct' },
-  parameters: [],
-  result: macroResultCodec('DefaultPermissionState'),
-})
-
-export const DEFAULT_PERMISSION_SET_DESCRIPTOR = Object.freeze({
-  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/setDefaultPermission`,
-  service: QUEUE_REORDER_SERVICE,
-  namespace: QUEUE_REORDER_SERVICE,
-  method: 'setDefaultPermission',
-  description: 'Persist the default permission that the plugin applies when a new session starts.',
-  invocation: { kind: 'direct' },
-  parameters: [{
-    name: 'request',
-    description: 'Preset key to apply to new sessions, or an empty string to follow the DSH default.',
-    wire: 'request',
-    source: 'json',
-    codec: defaultPermissionSetRequestCodec,
-    strictCodec: defaultPermissionSetRequestCodec,
-  }],
-  cancellation: { parameter: 'signal' },
-  result: macroResultCodec('DefaultPermissionState'),
-})
 
 export function createApprovalReviewSettingsRequestSchema() {
   return {
@@ -1079,8 +1023,6 @@ export const TYPERT = {
       SEARCH_IN_SESSION_DESCRIPTOR,
       SEARCH_SESSIONS_DESCRIPTOR,
       QUEUE_STEER_DESCRIPTOR,
-      DEFAULT_PERMISSION_GET_DESCRIPTOR,
-      DEFAULT_PERMISSION_SET_DESCRIPTOR,
       WORKSPACE_MODEL_GET_DESCRIPTOR,
       WORKSPACE_MODEL_SET_DESCRIPTOR,
       QUEUE_SUBMIT_FIRST_DESCRIPTOR,

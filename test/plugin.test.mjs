@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  apply, approvalActionLabel, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, loadQueueSubmitSettings, parseApprovalAnalysis, parseSandboxEscalation, stripScriptComments,
+  apply, approvalActionLabel, augmentPermissionCatalog, AUTO_PERMISSION_LABEL, ensureAutoPermissionPreset, migrateLegacyDefaultPermission, patchPermissionPresetPrototype, reconcileUnavailableAutoDefault, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, loadQueueSubmitSettings, parseApprovalAnalysis, parseSandboxEscalation, stripScriptComments,
 } from '../index.js'
 import {
   APPROVAL_ANALYSIS_GET_DESCRIPTOR,
@@ -419,7 +419,7 @@ test('apply provides the bound Host service', () => {
     },
   })
   assert.ok(inject.includes('sessionController'))
-  assert.deepEqual(injected, [['systemPrompt']])
+  assert.deepEqual(injected, [['permissionPresets', 'settings'], ['systemPrompt']])
   const section = sections.find(candidate => candidate.name === 'queue-reorder:defense-phrasing')
   const pathSection = sections.find(candidate => candidate.name === 'queue-reorder:file-link-paths')
   assert.equal(section.order, 950)
@@ -559,7 +559,6 @@ test('approval review settings default on, fail closed when malformed, and persi
   assert.deepEqual(loadApprovalReviewSettings(file), invalid)
   const service = createQueueReorderService({ get() { return undefined } }, {
     approvalReviewFile: file,
-    defaultPermissionFile: join(dir, 'missing-default-permission.json'),
     macrosFile: join(dir, 'missing-macros.json'),
     workspaceModelsFile: join(dir, 'missing-workspace-models.json'),
   })
@@ -600,7 +599,6 @@ test('queue submit settings default on and persist through the service', async (
   const service = createQueueReorderService({ get() { return undefined } }, {
     queueSubmitFile: file,
     approvalReviewFile: join(dir, 'missing-approval-review.json'),
-    defaultPermissionFile: join(dir, 'missing-default-permission.json'),
     macrosFile: join(dir, 'missing-macros.json'),
     workspaceModelsFile: join(dir, 'missing-workspace-models.json'),
   })
@@ -770,7 +768,6 @@ test('approval review handler awaits deep analysis before delegating and caches 
   assert.deepEqual(analyses.get(approvalAnalysisKey('s1', 'c1')), analysis)
   const service = createQueueReorderService({ get() { return undefined } }, {
     approvalAnalyses: analyses,
-    defaultPermissionFile: 'missing-default-permission.json',
     macrosFile: 'missing-macros.json',
     workspaceModelsFile: 'missing-workspace-models.json',
     approvalReviewFile: 'missing-approval-review.json',
@@ -1387,222 +1384,174 @@ test('searchSessions filters through the invocation-bound Context and supports t
   assert.equal(result.hasMore, false)
 })
 
-test('default permission persists, serializes writes, and reports selectable presets', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  const file = join(dir, 'default-permission.json')
-  const options = [
-    { value: 'read-only', name: 'read-only' },
-    { value: 'workspace-write', name: 'workspace-write' },
-    { value: 'auto', name: 'auto', description: 'Auto review' },
-  ]
-  let names = options.map(option => option.value)
-  const presets = {
-    get names() { return names },
-    catalog() {
-      const selectable = options.filter(option => names.includes(option.value))
-      return {
-        options: selectable,
-        defaultOptions: selectable.filter(option => option.value !== 'auto'),
-        defaultPreset: 'workspace-write',
-      }
-    },
+test('permission catalog exposes Auto as a native default option with the EXP label', () => {
+  const readOnly = { value: 'read-only', name: 'read-only' }
+  const auto = { value: 'auto', name: 'auto' }
+  const catalog = {
+    options: [readOnly, auto],
+    defaultOptions: [readOnly],
+    defaultPreset: 'workspace-write',
   }
-  const ctx = { get(name) { return name === 'permissionPresets' ? presets : undefined } }
-  const service = createQueueReorderService(ctx, { defaultPermissionFile: file })
-  assert.deepEqual(service.getDefaultPermission(), {
-    value: '',
-    options,
-    nativeDefault: 'workspace-write',
-    available: true,
+  const augmented = augmentPermissionCatalog(catalog)
+  assert.deepEqual(augmented.options.map(option => option.value), ['read-only', 'auto'])
+  assert.equal(augmented.options[1].name, AUTO_PERMISSION_LABEL)
+  assert.deepEqual(augmented.defaultOptions.map(option => option.value), ['read-only', 'auto'])
+  assert.equal(augmented.defaultOptions[1].name, AUTO_PERMISSION_LABEL)
+  assert.deepEqual(catalog.defaultOptions.map(option => option.value), ['read-only'])
+  assert.equal(augmented.defaultPreset, 'workspace-write')
+  const noAuto = augmentPermissionCatalog({
+    options: [readOnly],
+    defaultOptions: [readOnly],
+    defaultPreset: 'workspace-write',
   })
-  const saved = await service.setDefaultPermission({ value: 'auto' })
-  assert.equal(saved.value, 'auto')
-  assert.equal(saved.available, true)
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, defaultPermission: 'auto' })
-
-  const reloaded = createQueueReorderService(ctx, { defaultPermissionFile: file })
-  assert.equal(reloaded.getDefaultPermission().value, 'auto')
-  await Promise.all([
-    reloaded.setDefaultPermission({ value: 'read-only' }),
-    reloaded.setDefaultPermission({ value: 'workspace-write' }),
-  ])
-  assert.equal(JSON.parse(await readFile(file, 'utf8')).defaultPermission, 'workspace-write')
-  assert.equal(reloaded.getDefaultPermission().value, 'workspace-write')
-  await assert.rejects(reloaded.setDefaultPermission({ value: 'unknown' }), /unknown permission preset/)
-  await assert.rejects(reloaded.setDefaultPermission({ value: 3 }), TypeError)
-  await assert.rejects(reloaded.setDefaultPermission({ value: 'auto', extra: true }), TypeError)
-  await assert.rejects(reloaded.setDefaultPermission(null), TypeError)
-  const controller = new AbortController()
-  controller.abort(new Error('stop default permission'))
-  await assert.rejects(reloaded.setDefaultPermission({ value: 'auto' }, controller.signal), /stop default permission/)
-
-  await reloaded.setDefaultPermission({ value: 'auto' })
-  names = ['read-only', 'workspace-write']
-  const unavailable = reloaded.getDefaultPermission()
-  assert.equal(unavailable.value, 'auto')
-  assert.equal(unavailable.available, false)
-  assert.deepEqual(unavailable.options.map(option => option.value), ['read-only', 'workspace-write'])
-  const absent = createQueueReorderService({ get() { return undefined } }, { defaultPermissionFile: file })
-  assert.deepEqual(absent.getDefaultPermission(), { value: 'auto', options: [], nativeDefault: '', available: false })
-  await assert.rejects(absent.setDefaultPermission({ value: 'auto' }), /permission presets are unavailable/)
+  assert.deepEqual(noAuto.defaultOptions.map(option => option.value), ['read-only'])
+  const staleAuto = augmentPermissionCatalog({
+    options: [readOnly],
+    defaultOptions: [readOnly],
+    defaultPreset: 'auto',
+  })
+  assert.deepEqual(staleAuto.defaultOptions.map(option => option.value), ['read-only', 'auto'])
+  assert.equal(staleAuto.defaultOptions[1].name, AUTO_PERMISSION_LABEL)
+  const already = augmentPermissionCatalog({
+    options: [readOnly, auto],
+    defaultOptions: [readOnly, { value: 'auto', name: 'Auto review (EXP)' }],
+    defaultPreset: 'auto',
+  })
+  assert.equal(already.defaultOptions.filter(option => option.value === 'auto').length, 1)
 })
 
-test('default permission applies only to blank ordinary main sessions and logs unavailable presets', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-apply-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  const file = join(dir, 'default-permission.json')
-  const calls = []
-  const warnings = []
-  const options = [
-    { value: 'workspace-write', name: 'workspace-write' },
-    { value: 'auto', name: 'auto' },
-  ]
-  let names = ['workspace-write', 'auto']
-  let boundary = { openTurnStartSeq: null, lastTurn: 0 }
-  const presets = {
-    get names() { return names },
-    catalog() {
-      const selectable = options.filter(option => names.includes(option.value))
-      return { options: selectable, defaultOptions: selectable, defaultPreset: 'workspace-write' }
-    },
-    set(session, name) { calls.push({ session, name }) },
+test('ensureAutoPermissionPreset adds a non-enumerable Auto spec without mutating the config table', () => {
+  const original = {
+    'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
+    'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
   }
-  const ctx = {
-    get(name) {
-      if (name === 'permissionPresets') return presets
-      if (name === 'agents') return { turnBoundaryOf() { return boundary } }
-      return undefined
-    },
-    logger: { warn(message) { warnings.push(message) } },
-  }
-  const service = createQueueReorderService(ctx, { defaultPermissionFile: file })
-  const main = { header: {}, inheritedEventCount: 0 }
-  assert.equal(service.applyDefaultPermission({ id: 'before', session: main }), true)
-  assert.deepEqual(calls, [{ session: main, name: 'workspace-write' }])
-  await service.setDefaultPermission({ value: 'auto' })
-
-  assert.equal(service.applyDefaultPermission({ id: 'fresh', session: main }), true)
-  assert.deepEqual(calls, [{ session: main, name: 'workspace-write' }, { session: main, name: 'auto' }])
-
-  boundary = { openTurnStartSeq: null, lastTurn: 1 }
-  assert.equal(service.applyDefaultPermission({ id: 'existing', session: { header: {}, inheritedEventCount: 0 } }), false)
-  boundary = { openTurnStartSeq: 7, lastTurn: 1 }
-  assert.equal(service.applyDefaultPermission({ id: 'open', session: { header: {}, inheritedEventCount: 0 } }), false)
-  boundary = { openTurnStartSeq: null, lastTurn: 0 }
-  assert.equal(service.applyDefaultPermission({ id: 'child', session: { header: { origin: 'subagent' }, inheritedEventCount: 0 } }), false)
-  assert.equal(service.applyDefaultPermission({ id: 'side', session: { header: { origin: 'side' }, inheritedEventCount: 0 } }), false)
-  assert.equal(service.applyDefaultPermission({ id: 'fork', session: { header: {}, inheritedEventCount: 4 } }), false)
-  assert.equal(calls.length, 2)
-
-  names = ['workspace-write']
-  assert.equal(service.applyDefaultPermission({ id: 'fallback', session: { header: {}, inheritedEventCount: 0 } }), true)
-  assert.equal(calls.length, 3)
-  assert.equal(calls[2].name, 'workspace-write')
-  assert.equal(warnings.length, 1)
-  assert.match(warnings[0], /default permission "auto" is unavailable/)
-  assert.match(warnings[0], /uses the DSH default "workspace-write"/)
+  const service = { presets: original }
+  assert.equal(ensureAutoPermissionPreset(service), true)
+  assert.notEqual(service.presets, original)
+  assert.deepEqual(Object.keys(service.presets), ['workspace-write', 'danger-full-access'])
+  assert.equal(Object.hasOwn(original, 'auto'), false)
+  assert.equal(service.presets.auto.sandbox, 'danger-full-access')
+  assert.equal(service.presets.auto.approval, 'ask')
+  assert.equal(ensureAutoPermissionPreset(service), false)
+  const fallback = { presets: {} }
+  assert.equal(ensureAutoPermissionPreset(fallback), true)
 })
 
-test('saving a default updates live blank sessions and follow restores the native default', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-live-'))
+test('the permission prototype patch accepts a stored auto default before the integration registers', () => {
+  class FakePermissionPresetService {
+    constructor() {
+      this.presets = {
+        'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
+        'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
+      }
+      this.autoAdmit = undefined
+      this.defaultSettings = () => {
+        const defaultPreset = this.storedDefault ?? 'workspace-write'
+        if (!Object.hasOwn(this.presets, defaultPreset)) throw new Error(`permission: unknown default preset "${defaultPreset}"`)
+        return { defaultPreset }
+      }
+    }
+    get names() { return [...Object.keys(this.presets), ...(this.autoAdmit === undefined ? [] : ['auto'])] }
+    resolve(name) {
+      const spec = this.presets[name] ?? (name === 'auto' && this.autoAdmit !== undefined ? { sandbox: 'danger-full-access', approval: 'ask' } : undefined)
+      if (spec === undefined) throw new Error(`permission: unknown preset "${name}" (known: ${this.names.join(', ')})`)
+      return spec
+    }
+    optionOf(name) { const spec = this.resolve(name); return { value: name, name: spec.name ?? name } }
+    catalog() { return { options: this.names.map(name => this.optionOf(name)), defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)), defaultPreset: this.defaultSettings().defaultPreset } }
+    pinInitialPermission() { return this.defaultPreset }
+    get defaultPreset() { return this.defaultSettings().defaultPreset }
+  }
+  const patch = patchPermissionPresetPrototype(FakePermissionPresetService.prototype)
+  assert.ok(patch)
+  const service = new FakePermissionPresetService()
+  service.storedDefault = 'auto'
+  assert.doesNotThrow(() => service.resolve('auto'))
+  assert.equal(service.pinInitialPermission(), 'auto')
+  assert.equal(service.autoAdmit, undefined)
+  assert.equal(service.names.includes('auto'), false)
+  assert.equal(service.defaultSettings().defaultPreset, 'auto')
+  const catalog = service.catalog()
+  assert.equal(catalog.defaultPreset, 'auto')
+  assert.ok(catalog.defaultOptions.some(option => option.value === 'auto'))
+  assert.ok(catalog.options.every(option => option.value !== 'auto'))
+  assert.equal(patchPermissionPresetPrototype(FakePermissionPresetService.prototype), patch)
+  patch.restore()
+  assert.ok(!Object.hasOwn(FakePermissionPresetService.prototype, Symbol.for('dsh-queue-reorder.permission-preset-patch')))
+})
+
+test('legacy plugin default permission migrates to the native setting once', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-migrate-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const file = join(dir, 'default-permission.json')
-  const calls = []
-  const options = [
-    { value: 'workspace-write', name: 'workspace-write' },
-    { value: 'read-only', name: 'read-only' },
-    { value: 'auto', name: 'auto' },
-  ]
-  const presets = {
-    names: options.map(option => option.value),
-    catalog() { return { options, defaultOptions: options.filter(option => option.value !== 'auto'), defaultPreset: 'workspace-write' } },
-    set(session, name) { calls.push({ session, name }) },
+  await writeFile(file, JSON.stringify({ version: 1, defaultPermission: 'auto' }), 'utf8')
+  const mutations = []
+  const settings = {
+    describe() { return [{ ns: 'permission', value: { defaultPreset: 'workspace-write' }, user: {} }] },
+    async mutate(ns, ops) { mutations.push({ ns, ops }) },
   }
-  const blank = { header: {}, inheritedEventCount: 0 }
-  const started = { header: {}, inheritedEventCount: 0 }
-  const child = { header: { origin: 'subagent' }, inheritedEventCount: 0 }
-  const agents = {
-    list() { return [{ id: 'blank', session: blank }, { id: 'started', session: started }, { id: 'child', session: child }] },
-    turnBoundaryOf(session) {
-      return session === started
-        ? { openTurnStartSeq: null, lastTurn: 2 }
-        : { openTurnStartSeq: null, lastTurn: 0 }
-    },
-  }
+  const service = { names: ['read-only', 'workspace-write', 'danger-full-access', 'auto'] }
   const warnings = []
-  const service = createQueueReorderService({
-    get(name) {
-      if (name === 'permissionPresets') return presets
-      if (name === 'agents') return agents
-      return undefined
-    },
-    logger: { warn(message) { warnings.push(message) } },
-  }, { defaultPermissionFile: file })
-
-  await service.setDefaultPermission({ value: 'read-only' })
-  assert.deepEqual(calls, [{ session: blank, name: 'read-only' }])
-  await service.setDefaultPermission({ value: 'auto' })
-  assert.deepEqual(calls, [{ session: blank, name: 'read-only' }, { session: blank, name: 'auto' }])
-  await service.setDefaultPermission({ value: '' })
-  assert.deepEqual(calls, [
-    { session: blank, name: 'read-only' },
-    { session: blank, name: 'auto' },
-    { session: blank, name: 'workspace-write' },
-  ])
+  assert.equal(await migrateLegacyDefaultPermission({ settings, service, file, warn: message => warnings.push(message) }), true)
+  assert.deepEqual(mutations, [{ ns: 'permission', ops: [{ op: 'set', path: ['defaultPreset'], value: 'auto' }] }])
   assert.deepEqual(warnings, [])
+  await assert.rejects(readFile(file, 'utf8'), { code: 'ENOENT' })
+  assert.equal(JSON.parse(await readFile(`${file}.migrated`, 'utf8')).defaultPermission, 'auto')
+  assert.equal(await migrateLegacyDefaultPermission({ settings, service, file }), false)
+  assert.equal(mutations.length, 1)
 })
 
-test('apply listener applies the saved default permission and logs failures without blocking creation', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-wire-'))
-  const previousHome = process.env.DSH_HOME
-  process.env.DSH_HOME = dir
-  t.after(async () => {
-    if (previousHome === undefined) delete process.env.DSH_HOME
-    else process.env.DSH_HOME = previousHome
-    await rm(dir, { recursive: true, force: true })
-  })
-  await mkdir(join(dir, 'better-tools'), { recursive: true })
-  await writeFile(join(dir, 'better-tools', 'default-permission.json'), JSON.stringify({ version: 1, defaultPermission: 'auto' }), 'utf8')
-  const calls = []
-  const warnings = []
-  let shouldThrow = false
-  const presets = {
-    names: ['auto'],
-    catalog() { return { options: [{ value: 'auto', name: 'auto' }], defaultOptions: [], defaultPreset: 'auto' } },
-    set(session, name) {
-      if (shouldThrow) throw new Error('boom')
-      calls.push(name)
-    },
+test('legacy migration respects a native override and skips unavailable values', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-permission-migrate-edge-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'default-permission.json')
+  await writeFile(file, JSON.stringify({ version: 1, defaultPermission: 'read-only' }), 'utf8')
+  const mutations = []
+  const explicitSettings = {
+    describe() { return [{ ns: 'permission', value: { defaultPreset: 'workspace-write' }, user: { defaultPreset: 'workspace-write' } }] },
+    async mutate(ns, ops) { mutations.push({ ns, ops }) },
   }
-  let createdListener
-  apply({
-    provide() {},
-    get(name) {
-      if (name === 'permissionPresets') return presets
-      if (name === 'agents') {
-        return {
-          list() { return [] },
-          turnBoundaryOf() { return { openTurnStartSeq: null, lastTurn: 0 } },
-        }
-      }
-      return undefined
-    },
-    on(name, listener) {
-      if (name === 'agent/created') createdListener = listener
-      return () => {}
-    },
-    inject() {},
-    logger: { warn(message) { warnings.push(message) } },
-  })
-  createdListener({ agent: { id: 's1', session: { header: {}, inheritedEventCount: 0 }, inbox: { nextTurn: [], nextStep: [] } } })
-  assert.deepEqual(calls, ['auto'])
-  shouldThrow = true
-  assert.doesNotThrow(() => createdListener({
-    agent: { id: 's2', session: { header: {}, inheritedEventCount: 0 }, inbox: { nextTurn: [], nextStep: [] } },
-  }))
-  assert.match(warnings.at(-1), /could not apply default permission/)
-  assert.match(warnings.at(-1), /boom/)
+  assert.equal(await migrateLegacyDefaultPermission({ settings: explicitSettings, service: { names: ['read-only', 'workspace-write'] }, file }), false)
+  assert.deepEqual(mutations, [])
+  await assert.rejects(readFile(file, 'utf8'), { code: 'ENOENT' })
+  await writeFile(file, JSON.stringify({ version: 1, defaultPermission: 'auto' }), 'utf8')
+  const warnings = []
+  const settings = {
+    describe() { return [{ ns: 'permission', value: { defaultPreset: 'workspace-write' }, user: {} }] },
+    async mutate(ns, ops) { mutations.push({ ns, ops }) },
+  }
+  assert.equal(await migrateLegacyDefaultPermission({ settings, service: { names: ['read-only', 'workspace-write'] }, file, warn: message => warnings.push(message) }), false)
+  assert.match(warnings[0], /legacy default permission "auto" is unavailable/)
+  assert.deepEqual(mutations, [])
+  await writeFile(file, JSON.stringify({ version: 1, defaultPermission: '' }), 'utf8')
+  assert.equal(await migrateLegacyDefaultPermission({ settings, service: { names: ['read-only', 'workspace-write'] }, file }), false)
+  assert.deepEqual(mutations, [])
+})
+
+test('an unavailable auto default falls back to a configured default', async () => {
+  const mutations = []
+  let names = ['read-only', 'workspace-write', 'danger-full-access']
+  const service = { get names() { return names } }
+  const settings = {
+    describe() { return [{ ns: 'permission', value: { defaultPreset: 'auto' }, user: { defaultPreset: 'auto' } }] },
+    async mutate(ns, ops) { mutations.push({ ns, ops }) },
+  }
+  const warnings = []
+  assert.equal(await reconcileUnavailableAutoDefault({ settings, service, warn: message => warnings.push(message) }), true)
+  assert.deepEqual(mutations, [{ ns: 'permission', ops: [{ op: 'set', path: ['defaultPreset'], value: 'workspace-write' }] }])
+  assert.match(warnings[0], /default permission "auto" is unavailable; switched to "workspace-write"/)
+  names = ['read-only', 'workspace-write', 'danger-full-access', 'auto']
+  assert.equal(await reconcileUnavailableAutoDefault({ settings, service }), false)
+  names = ['read-only', 'workspace-write', 'danger-full-access']
+  assert.equal(await reconcileUnavailableAutoDefault({
+    settings: { describe() { return [{ ns: 'permission', value: { defaultPreset: 'workspace-write' }, user: {} }] } },
+    service,
+  }), false)
+  assert.equal(await reconcileUnavailableAutoDefault({
+    settings: { describe() { return [] } },
+    service,
+  }), false)
+  assert.equal(mutations.length, 1)
 })
 
 function workspaceModelCatalog() {
@@ -1627,7 +1576,7 @@ test('workspace default models persist, validate, serialize writes, and clear to
   const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-workspace-models-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const file = join(dir, 'workspace-models.json')
-  const options = { defaultPermissionFile: join(dir, 'permission.json'), workspaceModelsFile: file }
+  const options = { workspaceModelsFile: file }
   const catalog = workspaceModelCatalog()
   const workspaces = [
     { id: 'w1', path: 'C:\\work\\one', sessionIds: [] },
@@ -1707,7 +1656,7 @@ test('workspace default models persist, validate, serialize writes, and clear to
 test('workspace default applies to matching unrecorded sessions and falls back when unavailable', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-workspace-apply-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
-  const options = { defaultPermissionFile: join(dir, 'permission.json'), workspaceModelsFile: join(dir, 'workspace-models.json') }
+  const options = { workspaceModelsFile: join(dir, 'workspace-models.json') }
   const workspaces = [
     { id: 'w1', path: 'C:\\work\\one', sessionIds: ['member'] },
     { id: 'w2', path: 'C:\\work\\two', sessionIds: [] },
@@ -1807,7 +1756,7 @@ test('workspace default applies to matching unrecorded sessions and falls back w
 test('changing a workspace default updates only its blank sessions and follows the global default when cleared', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-queue-reorder-workspace-live-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
-  const options = { defaultPermissionFile: join(dir, 'permission.json'), workspaceModelsFile: join(dir, 'workspace-models.json') }
+  const options = { workspaceModelsFile: join(dir, 'workspace-models.json') }
   const workspaces = [
     { id: 'w1', path: 'C:\\work\\one', sessionIds: [] },
     { id: 'w2', path: 'C:\\work\\two', sessionIds: [] },
@@ -1974,7 +1923,7 @@ test('apply wires workspace defaults into existing and created sessions and logs
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 19)
+  assert.equal(TYPERT.invocations.length, 17)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -2020,16 +1969,8 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.equal(steer.method, 'steer')
   assert.deepEqual(steer.parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), { sessionId: 's', itemId: 'm' })
   assert.throws(() => steer.parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm', extra: true }), TypeError)
-  const permissionGet = TYPERT.invocations[8]
-  const permissionSet = TYPERT.invocations[9]
-  assert.deepEqual([permissionGet.method, permissionSet.method], ['getDefaultPermission', 'setDefaultPermission'])
-  assert.equal(permissionGet.parameters.length, 0)
-  assert.deepEqual(permissionSet.parameters[0].codec.create().parse({ value: 'auto' }), { value: 'auto' })
-  assert.deepEqual(permissionSet.parameters[0].codec.create().parse({ value: '' }), { value: '' })
-  assert.throws(() => permissionSet.parameters[0].codec.create().parse({ value: 1 }), TypeError)
-  assert.throws(() => permissionSet.parameters[0].codec.create().parse({ value: 'auto', extra: true }), TypeError)
-  const workspaceGet = TYPERT.invocations[10]
-  const workspaceSet = TYPERT.invocations[11]
+  const workspaceGet = TYPERT.invocations[8]
+  const workspaceSet = TYPERT.invocations[9]
   assert.deepEqual([workspaceGet.method, workspaceSet.method], ['getWorkspaceDefaultModel', 'setWorkspaceDefaultModel'])
   assert.deepEqual(workspaceGet.parameters[0].codec.create().parse({ workspaceId: 'w1' }), { workspaceId: 'w1' })
   assert.deepEqual(workspaceSet.parameters[0].codec.create().parse({ workspaceId: 'w1', selection: null }), { workspaceId: 'w1', selection: null })
@@ -2046,7 +1987,7 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
     workspaceId: 'w1',
     selection: { provider: 'p', model: 'm', extra: true },
   }), TypeError)
-  const submitFirst = TYPERT.invocations[12]
+  const submitFirst = TYPERT.invocations[10]
   assert.equal(submitFirst.method, 'submitFirst')
   assert.equal(submitFirst.invocation.kind, 'direct')
   assert.equal(submitFirst.parameters[0].codec.mode, 'strict')
@@ -2055,8 +1996,8 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.throws(() => submitFirst.parameters[0].codec.create().parse({ sessionId: '' }), TypeError)
   assert.deepEqual(submitFirst.result.create().parse({ accepted: true }), { accepted: true })
   assert.throws(() => submitFirst.result.create().parse({ accepted: false }), TypeError)
-  const approvalGet = TYPERT.invocations[13]
-  const approvalSet = TYPERT.invocations[14]
+  const approvalGet = TYPERT.invocations[11]
+  const approvalSet = TYPERT.invocations[12]
   assert.equal(approvalGet, APPROVAL_REVIEW_GET_DESCRIPTOR)
   assert.equal(approvalSet, APPROVAL_REVIEW_SET_DESCRIPTOR)
   assert.deepEqual([approvalGet.method, approvalSet.method], ['getApprovalReviewSettings', 'setApprovalReviewSettings'])
@@ -2067,7 +2008,7 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.throws(() => approvalSet.parameters[0].codec.create().parse({ autoAllowReadOnly: true, extra: true }), TypeError)
   assert.deepEqual(approvalGet.result.create().parse({ autoAllowReadOnly: false }), { autoAllowReadOnly: false })
   assert.deepEqual(approvalSet.result.create().parse({ autoAllowReadOnly: true }), { autoAllowReadOnly: true })
-  const readFileAttachment = TYPERT.invocations[15]
+  const readFileAttachment = TYPERT.invocations[13]
   assert.equal(readFileAttachment, QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR)
   assert.equal(readFileAttachment.method, 'readFileAttachment')
   assert.equal(readFileAttachment.invocation.kind, 'direct')
@@ -2089,7 +2030,7 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   }), TypeError)
   assert.deepEqual(readFileAttachment.result.create().parse({ data: 'aGk=' }), { data: 'aGk=' })
   assert.throws(() => readFileAttachment.result.create().parse({ data: 1 }), TypeError)
-  const approvalAnalysis = TYPERT.invocations[16]
+  const approvalAnalysis = TYPERT.invocations[14]
   assert.equal(approvalAnalysis, APPROVAL_ANALYSIS_GET_DESCRIPTOR)
   assert.equal(approvalAnalysis.method, 'getApprovalAnalysis')
   assert.equal(approvalAnalysis.invocation.kind, 'direct')
@@ -2099,8 +2040,8 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.throws(() => approvalAnalysis.parameters[0].codec.create().parse({ sessionId: '', callId: 'c' }), TypeError)
   assert.throws(() => approvalAnalysis.parameters[0].codec.create().parse({ sessionId: 's', callId: 'c', extra: true }), TypeError)
   assert.deepEqual(approvalAnalysis.result.create().parse({ summary: 'x' }), { summary: 'x' })
-  const queueSubmitGet = TYPERT.invocations[17]
-  const queueSubmitSet = TYPERT.invocations[18]
+  const queueSubmitGet = TYPERT.invocations[15]
+  const queueSubmitSet = TYPERT.invocations[16]
   assert.equal(queueSubmitGet, QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR)
   assert.equal(queueSubmitSet, QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR)
   assert.deepEqual([queueSubmitGet.method, queueSubmitSet.method], ['getQueueSubmitSettings', 'setQueueSubmitSettings'])
@@ -2131,7 +2072,6 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   let editedRequest
   let savedMacroRequest
   let deletedMacroRequest
-  let savedPermissionRequest
   let savedApprovalReviewRequest
   let savedQueueSubmitRequest
   let queueSubmitEnabled = true
@@ -2277,27 +2217,6 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
       return { ok: true, value: { items: [{ sessionId: 's2', seq: 3, snippet: 'snippet', cwd: 'D:\\x', live: true }], hasMore: false } }
     },
     searchInSession: async () => ({ ok: true, value: { items: [], hasMore: false } }),
-    getDefaultPermission: async () => ({
-      ok: true,
-      value: {
-        value: 'auto',
-        options: [{ value: 'workspace-write', name: 'workspace-write' }, { value: 'auto', name: 'auto' }],
-        nativeDefault: 'workspace-write',
-        available: true,
-      },
-    }),
-    setDefaultPermission: async (request) => {
-      savedPermissionRequest = request
-      return {
-        ok: true,
-        value: {
-          value: request.value,
-          options: [{ value: 'workspace-write', name: 'workspace-write' }, { value: 'auto', name: 'auto' }],
-          nativeDefault: 'workspace-write',
-          available: true,
-        },
-      }
-    },
     getApprovalReviewSettings: async () => ({
       ok: true,
       value: {
@@ -2356,10 +2275,10 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 19)
+  assert.equal(mounted.descriptors.length, 17)
   assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
-    'getDefaultPermission', 'setDefaultPermission', 'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
+    'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
     'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment', 'getApprovalAnalysis',
     'getQueueSubmitSettings', 'setQueueSubmitSettings',
   ])
@@ -2379,50 +2298,47 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.throws(() => mounted.descriptors[6].parameters[0].codec.create().parse({ query: 'defense', scope: 'project' }), TypeError)
   assert.throws(() => mounted.descriptors[6].parameters[0].codec.create().parse({ query: 'defense', scope: 'all', sessionId: 's' }), TypeError)
   assert.deepEqual(mounted.descriptors[7].parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), { sessionId: 's', itemId: 'm' })
-  assert.equal(mounted.descriptors[8].parameters.length, 0)
-  assert.deepEqual(mounted.descriptors[9].parameters[0].codec.create().parse({ value: 'auto' }), { value: 'auto' })
-  assert.throws(() => mounted.descriptors[9].parameters[0].codec.create().parse({ value: 'auto', extra: true }), TypeError)
-  assert.equal(mounted.descriptors[10].parameters[0].strictCodec.mode, 'strict')
-  assert.deepEqual(mounted.descriptors[10].parameters[0].codec.create().parse({ workspaceId: 'w1' }), { workspaceId: 'w1' })
-  assert.equal(mounted.descriptors[11].parameters[0].strictCodec.mode, 'strict')
-  assert.deepEqual(mounted.descriptors[11].parameters[0].codec.create().parse({
+  assert.equal(mounted.descriptors[8].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[8].parameters[0].codec.create().parse({ workspaceId: 'w1' }), { workspaceId: 'w1' })
+  assert.equal(mounted.descriptors[9].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[9].parameters[0].codec.create().parse({
     workspaceId: 'w1',
     selection: { provider: 'p', model: 'm' },
   }), { workspaceId: 'w1', selection: { provider: 'p', model: 'm' } })
-  assert.equal(mounted.descriptors[12].method, 'submitFirst')
-  assert.deepEqual(mounted.descriptors[12].parameters[0].codec.create().parse({ sessionId: 's' }), { sessionId: 's' })
-  assert.throws(() => mounted.descriptors[12].parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), TypeError)
-  assert.equal(mounted.descriptors[13].method, 'getApprovalReviewSettings')
-  assert.equal(mounted.descriptors[13].parameters.length, 0)
-  assert.equal(mounted.descriptors[14].method, 'setApprovalReviewSettings')
-  assert.deepEqual(mounted.descriptors[14].parameters[0].codec.create().parse({ autoAllowReadOnly: false }), { autoAllowReadOnly: false })
-  assert.throws(() => mounted.descriptors[14].parameters[0].codec.create().parse({ autoAllowReadOnly: 'yes' }), TypeError)
-  assert.throws(() => mounted.descriptors[14].parameters[0].codec.create().parse({ autoAllowReadOnly: true, extra: true }), TypeError)
-  assert.equal(mounted.descriptors[15].method, 'readFileAttachment')
-  assert.equal(mounted.descriptors[15].parameters[0].strictCodec.mode, 'strict')
-  assert.deepEqual(mounted.descriptors[15].parameters[0].codec.create().parse({
+  assert.equal(mounted.descriptors[10].method, 'submitFirst')
+  assert.deepEqual(mounted.descriptors[10].parameters[0].codec.create().parse({ sessionId: 's' }), { sessionId: 's' })
+  assert.throws(() => mounted.descriptors[10].parameters[0].codec.create().parse({ sessionId: 's', itemId: 'm' }), TypeError)
+  assert.equal(mounted.descriptors[11].method, 'getApprovalReviewSettings')
+  assert.equal(mounted.descriptors[11].parameters.length, 0)
+  assert.equal(mounted.descriptors[12].method, 'setApprovalReviewSettings')
+  assert.deepEqual(mounted.descriptors[12].parameters[0].codec.create().parse({ autoAllowReadOnly: false }), { autoAllowReadOnly: false })
+  assert.throws(() => mounted.descriptors[12].parameters[0].codec.create().parse({ autoAllowReadOnly: 'yes' }), TypeError)
+  assert.throws(() => mounted.descriptors[12].parameters[0].codec.create().parse({ autoAllowReadOnly: true, extra: true }), TypeError)
+  assert.equal(mounted.descriptors[13].method, 'readFileAttachment')
+  assert.equal(mounted.descriptors[13].parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(mounted.descriptors[13].parameters[0].codec.create().parse({
     sessionId: 's',
     attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 3 },
   }), {
     sessionId: 's',
     attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: 3 },
   })
-  assert.throws(() => mounted.descriptors[15].parameters[0].codec.create().parse({
+  assert.throws(() => mounted.descriptors[13].parameters[0].codec.create().parse({
     sessionId: 's',
     attachment: { attachmentId: 'file-1', name: 'notes.txt', bytes: -1 },
   }), TypeError)
-  assert.deepEqual(mounted.descriptors[15].result.create().parse({ data: 'aGk=' }), { data: 'aGk=' })
-  assert.throws(() => mounted.descriptors[15].result.create().parse({ data: null }), TypeError)
-  assert.equal(mounted.descriptors[16].method, 'getApprovalAnalysis')
-  assert.deepEqual(mounted.descriptors[16].parameters[0].codec.create().parse({ sessionId: 's', callId: 'c' }), { sessionId: 's', callId: 'c' })
-  assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ sessionId: 's' }), TypeError)
-  assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ sessionId: 's', callId: 'c', extra: true }), TypeError)
-  assert.equal(mounted.descriptors[17].method, 'getQueueSubmitSettings')
-  assert.equal(mounted.descriptors[17].parameters.length, 0)
-  assert.equal(mounted.descriptors[18].method, 'setQueueSubmitSettings')
-  assert.deepEqual(mounted.descriptors[18].parameters[0].codec.create().parse({ enabled: false }), { enabled: false })
-  assert.throws(() => mounted.descriptors[18].parameters[0].codec.create().parse({ enabled: 'yes' }), TypeError)
-  assert.throws(() => mounted.descriptors[18].parameters[0].codec.create().parse({ enabled: true, extra: true }), TypeError)
+  assert.deepEqual(mounted.descriptors[13].result.create().parse({ data: 'aGk=' }), { data: 'aGk=' })
+  assert.throws(() => mounted.descriptors[13].result.create().parse({ data: null }), TypeError)
+  assert.equal(mounted.descriptors[14].method, 'getApprovalAnalysis')
+  assert.deepEqual(mounted.descriptors[14].parameters[0].codec.create().parse({ sessionId: 's', callId: 'c' }), { sessionId: 's', callId: 'c' })
+  assert.throws(() => mounted.descriptors[14].parameters[0].codec.create().parse({ sessionId: 's' }), TypeError)
+  assert.throws(() => mounted.descriptors[14].parameters[0].codec.create().parse({ sessionId: 's', callId: 'c', extra: true }), TypeError)
+  assert.equal(mounted.descriptors[15].method, 'getQueueSubmitSettings')
+  assert.equal(mounted.descriptors[15].parameters.length, 0)
+  assert.equal(mounted.descriptors[16].method, 'setQueueSubmitSettings')
+  assert.deepEqual(mounted.descriptors[16].parameters[0].codec.create().parse({ enabled: false }), { enabled: false })
+  assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ enabled: 'yes' }), TypeError)
+  assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ enabled: true, extra: true }), TypeError)
   assert.equal(localeRegistration.namespace, 'queueReorder')
   assert.equal(typeof localeRegistration.dicts.zh['queue.dragHint'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['queue.dragHint'], 'string')
@@ -2432,8 +2348,6 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(typeof localeRegistration.dicts.en['queueSubmitSetting.title'], 'string')
   assert.equal(typeof localeRegistration.dicts.zh['queueSubmitSetting.description'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['queueSubmitSetting.description'], 'string')
-  assert.equal(typeof localeRegistration.dicts.zh['permissions.title'], 'string')
-  assert.equal(typeof localeRegistration.dicts.en['permissions.title'], 'string')
   assert.ok(dictionaryDisposer)
   assert.ok(menuRegistration)
   assert.equal(menuRegistration.id, 'queue-reorder.workspace-default-model')
@@ -2445,12 +2359,11 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(menuActions[0].label, 'queueReorder:workspaceModel.menu')
   assert.equal(typeof menuActions[0].run, 'function')
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
-    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
+    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
     'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
-  const permissionRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-default-permission')
   const approvalSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-review')
   const approvalAnalysisRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-analysis')
   const queueSubmitSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-queue-submit')
@@ -2460,7 +2373,6 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const searchRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search')
   const triggerRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search-trigger')
   const approvalDetailRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.approval.detail')
-  assert.ok(permissionRegistration)
   assert.ok(approvalSettingRegistration)
   assert.ok(approvalAnalysisRegistration)
   assert.ok(queueSubmitSettingRegistration)
@@ -2491,22 +2403,13 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     catalog: { groups: [], failures: [], default: null },
   })
   assert.deepEqual(workspaceModelSaveRequest, { workspaceId: 'w1', selection: { provider: 'p', model: 'm' } })
-  assert.equal(permissionRegistration.options.name, 'settings.general.group.display.item')
-  assert.equal(permissionRegistration.options.order, 1)
-  assert.equal(permissionRegistration.options.locale, 'queueReorder')
-  assert.equal(typeof permissionRegistration.component, 'function')
   assert.equal(bundleConfigRegistration.options.key, 'dsh-queue-reorder')
   assert.equal(bundleConfigRegistration.options.locale, 'queueReorder')
   assert.equal(typeof bundleConfigRegistration.component, 'function')
   const bundleConfigInjected = bundleConfigRegistration.options.inject()
-  assert.equal(typeof bundleConfigInjected.loadDefaultPermission, 'function')
   assert.equal(typeof bundleConfigInjected.loadApprovalReviewSettings, 'function')
   assert.equal(typeof bundleConfigInjected.loadQueueSubmitSettings, 'function')
   assert.equal(typeof bundleConfigInjected.saveQueueSubmitSettings, 'function')
-  const permissionInjected = permissionRegistration.options.inject()
-  assert.equal((await permissionInjected.loadDefaultPermission()).value, 'auto')
-  assert.equal((await permissionInjected.saveDefaultPermission('auto')).value, 'auto')
-  assert.deepEqual(savedPermissionRequest, { value: 'auto' })
   assert.equal(approvalSettingRegistration.options.name, 'settings.general.group.display.item')
   assert.equal(approvalSettingRegistration.options.order, 2)
   assert.equal(approvalSettingRegistration.options.locale, 'queueReorder')

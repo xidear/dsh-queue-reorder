@@ -91,29 +91,6 @@ window.__ModuleLoader__.load({
       'search.untitled': '未命名会话',
       'search.shortcutHint': 'Ctrl/⌘ F 当前会话 · Ctrl/⌘ Shift F 全部会话 · 冲突时可用 Ctrl/⌘ Alt F 或切回当前会话后切换范围',
       'search.shortcutHintAlt': '当前环境 Ctrl/⌘ Shift F 已被 DSH 原生快捷键占用：用 Ctrl/⌘ Alt F 开当前会话搜索，或 Ctrl/⌘ Alt Shift F 直接搜索全部会话，也可在弹窗内切换范围',
-      'permissions.title': '新会话默认权限',
-      'permissions.description': '由增强插件自动应用，覆盖原生默认；尚未开始对话的空白会话同步更新，已开始对话的会话不受影响。',
-      'permissions.follow': '跟随 DSH 设置',
-      'permissions.followHint': '当前 DSH 原生默认：{name}。',
-      'permissions.preset.readOnly': '仅可查看',
-      'permissions.preset.workspaceWrite': '工作区内修改',
-      'permissions.preset.fullAccess': '完全权限',
-      'permissions.preset.auto': '自动审查',
-      'permissions.autoBadge': 'EXP',
-      'permissions.loading': '加载中…',
-      'permissions.saving': '保存中…',
-      'permissions.retry': '重试',
-      'permissions.loadFailed': '加载默认权限失败。',
-      'permissions.saveFailed': '保存失败：{message}',
-      'permissions.unavailable': '当前不可用',
-      'permissions.unavailableHint': '当前选择的权限模式不可用，新会话将沿用 DSH 默认。',
-      'permissions.confirmTitle': '确认启用完全权限？',
-      'permissions.confirmDescription': '启用完全权限后，新会话将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任后续任务时使用。',
-      'permissions.confirmEnable': '设为默认',
-      'permissions.autoConfirmTitle': '确认启用自动审查（实验）？',
-      'permissions.autoConfirmDescription': '自动审查不使用沙箱。每次原生工具调用和 PTC 内层调用前，都会由与当前 agent 相同的模型进行审查；审查拒绝的调用由你批准或拒绝。此功能仍属实验性，可能误放行或误拒绝，并会消耗额外 token。',
-      'permissions.autoConfirmEnable': '设为默认',
-      'permissions.cancel': '取消',
       'workspaceModel.menu': '设置默认模型…',
       'workspaceModel.title': '工作区默认模型',
       'workspaceModel.description': '为该工作区指定默认模型。新会话和尚未记录模型选择的空白会话会自动使用它；已开始对话的会话保持自己的模型。未指定时跟随 DSH 全局默认。',
@@ -345,29 +322,6 @@ window.__ModuleLoader__.load({
       'search.untitled': 'Untitled session',
       'search.shortcutHint': 'Ctrl/⌘ F this session · Ctrl/⌘ Shift F all sessions · if taken, use Ctrl/⌘ Alt F or switch scope after opening',
       'search.shortcutHintAlt': 'Ctrl/⌘ Shift F is taken by a native DSH shortcut here: use Ctrl/⌘ Alt F for this session, Ctrl/⌘ Alt Shift F for all sessions, or switch scope in the dialog',
-      'permissions.title': 'Default permission for new sessions',
-      'permissions.description': 'Applied by the better tools plugin instead of the native default. Blank sessions update too; conversations already started are unchanged.',
-      'permissions.follow': 'Follow DSH setting',
-      'permissions.followHint': 'The native DSH default is currently {name}.',
-      'permissions.preset.readOnly': 'Read Only',
-      'permissions.preset.workspaceWrite': 'Workspace Write',
-      'permissions.preset.fullAccess': 'Full access',
-      'permissions.preset.auto': 'Auto review',
-      'permissions.autoBadge': 'EXP',
-      'permissions.loading': 'Loading…',
-      'permissions.saving': 'Saving…',
-      'permissions.retry': 'Retry',
-      'permissions.loadFailed': 'Could not load the default permission.',
-      'permissions.saveFailed': 'Could not save: {message}',
-      'permissions.unavailable': 'unavailable',
-      'permissions.unavailableHint': 'The selected permission mode is unavailable; new sessions will use the DSH default.',
-      'permissions.confirmTitle': 'Enable Full access?',
-      'permissions.confirmDescription': 'Full access lets new sessions reduce confirmation steps and perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust subsequent tasks.',
-      'permissions.confirmEnable': 'Set as default',
-      'permissions.autoConfirmTitle': 'Enable Auto review (experimental)?',
-      'permissions.autoConfirmDescription': 'Auto review runs without a sandbox. Before every native tool call and PTC inner call, the same model as the current agent reviews whether to allow it; you approve or reject each call it denies. This feature is experimental, can allow or deny the wrong calls, and uses extra tokens.',
-      'permissions.autoConfirmEnable': 'Set as default',
-      'permissions.cancel': 'Cancel',
       'workspaceModel.menu': 'Set default model…',
       'workspaceModel.title': 'Workspace default model',
       'workspaceModel.description': 'Choose a default model for this workspace. New sessions and blank sessions without a recorded model selection use it automatically; conversations that have already started keep their current model. Without an override, sessions follow the DSH global default.',
@@ -1173,27 +1127,6 @@ window.__ModuleLoader__.load({
     }
     const searchInSessionResultCodec = macroResultCodec('SearchInSessionResult')
     const searchSessionsResultCodec = macroResultCodec('SearchSessionsResult')
-    const defaultPermissionSetRequestSchema = {
-      parse(value) {
-        if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: default permission request must be an object')
-        for (const key of Object.keys(value)) {
-          if (key !== 'value') throw new TypeError(`queueReorder: unexpected default permission request field "${key}"`)
-        }
-        if (typeof value.value !== 'string') throw new TypeError('queueReorder: default permission value must be a string')
-        return { value: value.value }
-      },
-    }
-    const defaultPermissionSetRequestCodec = {
-      mode: 'strict',
-      typeSymbol: 'dsh-queue-reorder#DefaultPermissionSetRequest',
-      create: () => defaultPermissionSetRequestSchema,
-      jsonSchema: {
-        type: 'object',
-        properties: { value: { type: 'string' } },
-        required: ['value'],
-        additionalProperties: false,
-      },
-    }
     const workspaceModelGetRequestSchema = {
       parse(value) {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: workspace model request must be an object')
@@ -1270,7 +1203,6 @@ window.__ModuleLoader__.load({
         additionalProperties: false,
       },
     }
-    const defaultPermissionResultCodec = macroResultCodec('DefaultPermissionState')
     const workspaceModelResultCodec = macroResultCodec('WorkspaceModelState')
     const approvalReviewSettingsSchema = {
       parse(value) {
@@ -1484,31 +1416,6 @@ window.__ModuleLoader__.load({
         }],
         cancellation: { parameter: 'signal' },
         result: steerResultCodec,
-      }, {
-        id: `${PACKAGE}#queueReorder/getDefaultPermission`,
-        service: 'queueReorder',
-        namespace: 'queueReorder',
-        method: 'getDefaultPermission',
-        description: 'Read the plugin default permission for new sessions and the currently selectable permission presets.',
-        invocation: { kind: 'direct' },
-        parameters: [],
-        result: defaultPermissionResultCodec,
-      }, {
-        id: `${PACKAGE}#queueReorder/setDefaultPermission`,
-        service: 'queueReorder',
-        namespace: 'queueReorder',
-        method: 'setDefaultPermission',
-        description: 'Persist the default permission that the plugin applies when a new session starts.',
-        invocation: { kind: 'direct' },
-        parameters: [{
-          name: 'request',
-          wire: 'request',
-          source: 'json',
-          codec: defaultPermissionSetRequestCodec,
-          strictCodec: defaultPermissionSetRequestCodec,
-        }],
-        cancellation: { parameter: 'signal' },
-        result: defaultPermissionResultCodec,
       }, {
         id: `${PACKAGE}#queueReorder/getWorkspaceDefaultModel`,
         service: 'queueReorder',
@@ -3039,29 +2946,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    const PERMISSION_LABEL_KEYS = {
-      'read-only': 'permissions.preset.readOnly',
-      'workspace-write': 'permissions.preset.workspaceWrite',
-      'danger-full-access': 'permissions.preset.fullAccess',
-      'auto': 'permissions.preset.auto',
-    }
-
-    function permissionPresetLabel(value, option, t) {
-      const key = PERMISSION_LABEL_KEYS[value]
-      if (key !== undefined) {
-        const label = t(key)
-        return value === 'auto' ? `${label} (${t('permissions.autoBadge')})` : label
-      }
-      return option !== undefined && typeof option.name === 'string' && option.name !== '' ? option.name : value
-    }
-
-    function nativePermissionFollowHint(snapshot, t) {
-      const nativeOption = snapshot.options.find(option => option.value === snapshot.nativeDefault)
-      if (nativeOption === undefined) return ''
-      const nativeLabel = permissionPresetLabel(nativeOption.value, nativeOption, t)
-      return nativeLabel === '' ? '' : t('permissions.followHint', { name: nativeLabel })
-    }
-
     function errorMessageOf(error) {
       if (error instanceof Error && error.message !== '') return error.message
       if (error !== null && typeof error === 'object' && typeof error.message === 'string' && error.message !== '') return error.message
@@ -3376,163 +3260,6 @@ window.__ModuleLoader__.load({
             h('div', { className: mc.body }, content),
           ),
         ),
-      )
-    }
-
-    function DefaultPermissionControl({ t, loadDefaultPermission, saveDefaultPermission }) {
-      const [status, setStatus] = useState('loading')
-      const [snapshot, setSnapshot] = useState(null)
-      const [loadError, setLoadError] = useState('')
-      const [saveError, setSaveError] = useState('')
-      const [pending, setPending] = useState(null)
-      const [saving, setSaving] = useState(false)
-      const selectId = useId()
-      const descId = useId()
-      const loaderRef = useRef(loadDefaultPermission)
-      loaderRef.current = loadDefaultPermission
-      const saverRef = useRef(saveDefaultPermission)
-      saverRef.current = saveDefaultPermission
-
-      const load = useCallback(() => {
-        let active = true
-        setStatus('loading')
-        setLoadError('')
-        setSaveError('')
-        loaderRef.current().then(
-          (next) => {
-            if (!active) return
-            setSnapshot(next)
-            setStatus('ready')
-          },
-          (failure) => {
-            if (!active) return
-            setLoadError(errorMessageOf(failure))
-            setStatus('loadError')
-          },
-        )
-        return () => { active = false }
-      }, [])
-
-      useEffect(() => load(), [load])
-
-      const save = useCallback(async (value) => {
-        setSaving(true)
-        setSaveError('')
-        try {
-          const next = await saverRef.current(value)
-          setSnapshot(next)
-          setPending(null)
-          setStatus('ready')
-        } catch (failure) {
-          setSaveError(errorMessageOf(failure))
-        } finally {
-          setSaving(false)
-        }
-      }, [])
-
-      const style = h('style', null, CSS)
-      const title = h('div', { className: pc.title }, t('permissions.title'))
-      if (status === 'loading') {
-        return h(React.Fragment, null, style,
-          h('div', { className: pc.row },
-            h('div', { className: pc.text }, title, h('p', { className: pc.desc }, t('permissions.description'))),
-            h('select', { className: pc.select, disabled: true, 'aria-label': t('permissions.title') },
-              h('option', null, t('permissions.loading')),
-            ),
-          ),
-        )
-      }
-      if (status === 'loadError' || snapshot === null) {
-        const detail = loadError === '' ? t('permissions.loadFailed') : `${t('permissions.loadFailed')} ${loadError}`
-        return h(React.Fragment, null, style,
-          h('div', { className: pc.row },
-            h('div', { className: pc.text }, title, h('p', { className: pc.desc, role: 'alert' }, detail)),
-            h('button', { type: 'button', className: pc.button, onClick: load }, t('permissions.retry')),
-          ),
-        )
-      }
-
-      const options = snapshot.options.slice()
-      const storedValue = snapshot.value
-      const unavailable = storedValue !== '' && !snapshot.available
-      if (unavailable && !options.some(option => option.value === storedValue)) {
-        options.push({ value: storedValue, name: storedValue, unavailable: true })
-      }
-      const shownValue = pending === null ? storedValue : pending.value
-      const followHint = storedValue === '' ? nativePermissionFollowHint(snapshot, t) : ''
-      const baseDescription = `${t('permissions.description')}${followHint === '' ? '' : ` ${followHint}`}`
-      const description = unavailable
-        ? `${baseDescription} ${t('permissions.unavailableHint')}`
-        : baseDescription
-      const select = h('select', {
-        id: selectId,
-        className: pc.select,
-        value: shownValue,
-        disabled: saving,
-        'aria-describedby': descId,
-        onChange(event) {
-          const value = event.currentTarget.value
-          setSaveError('')
-          if (saving) return
-          if (value === storedValue) {
-            setPending(null)
-            return
-          }
-          if (value === 'auto' || value === 'danger-full-access') {
-            setPending({ value })
-            return
-          }
-          setPending(null)
-          void save(value)
-        },
-      },
-        h('option', { value: '' }, t('permissions.follow')),
-        options.map((option) => {
-          const label = permissionPresetLabel(option.value, option, t)
-          return h('option', {
-            key: option.value,
-            value: option.value,
-            disabled: option.unavailable === true,
-          }, option.unavailable === true ? `${label} (${t('permissions.unavailable')})` : label)
-        }),
-      )
-
-      let confirmation = null
-      if (pending !== null) {
-        const isAuto = pending.value === 'auto'
-        const confirmTitle = t(isAuto ? 'permissions.autoConfirmTitle' : 'permissions.confirmTitle')
-        confirmation = h('div', { className: pc.confirm, role: 'group', 'aria-label': confirmTitle },
-          h('p', { className: pc.confirmTitle }, confirmTitle),
-          h('p', { className: pc.confirmDesc }, t(isAuto ? 'permissions.autoConfirmDescription' : 'permissions.confirmDescription')),
-          h('div', { className: pc.confirmActions },
-            h('button', {
-              type: 'button',
-              className: pc.button,
-              disabled: saving,
-              onClick: () => { setPending(null); setSaveError('') },
-            }, t('permissions.cancel')),
-            h('button', {
-              type: 'button',
-              className: `${pc.button} ${pc.primary}`,
-              disabled: saving,
-              onClick: () => { void save(pending.value) },
-            }, saving ? t('permissions.saving') : t(isAuto ? 'permissions.autoConfirmEnable' : 'permissions.confirmEnable')),
-          ),
-        )
-      }
-
-      return h(React.Fragment, null, style,
-        h('div', { className: pc.row },
-          h('div', { className: pc.text },
-            h('label', { htmlFor: selectId, className: pc.title }, t('permissions.title')),
-            h('p', { id: descId, className: pc.desc }, description),
-          ),
-          select,
-        ),
-        saveError === '' ? null : h('p', { className: `${pc.error} ${pc.inlineError}`, role: 'alert' },
-          t('permissions.saveFailed', { message: saveError }),
-        ),
-        confirmation,
       )
     }
 
@@ -4081,7 +3808,6 @@ window.__ModuleLoader__.load({
 
     function QueueReorderBundleConfig(props) {
       return h(React.Fragment, null,
-        h(DefaultPermissionControl, props),
         h(ApprovalReviewControl, props),
         h(ApprovalAnalysisControl, props),
         h(QueueSubmitControl, props),
@@ -4325,10 +4051,6 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.warn('dsh-queue-reorder: queue submit settings unavailable; using default enabled', error)
         }
-        const defaultPermissionInjected = () => ({
-          loadDefaultPermission: async () => remoteValue(await queueRemote.getDefaultPermission(), 'load default permission'),
-          saveDefaultPermission: async value => remoteValue(await queueRemote.setDefaultPermission({ value }), 'save default permission'),
-        })
         const approvalReviewInjected = () => ({
           loadApprovalReviewSettings: async () => remoteValue(await queueRemote.getApprovalReviewSettings(), 'load approval review settings'),
           saveApprovalReviewSettings: async value => remoteValue(await queueRemote.setApprovalReviewSettings({ autoAllowReadOnly: value }), 'save approval review settings'),
@@ -4346,7 +4068,7 @@ window.__ModuleLoader__.load({
             return settings
           },
         })
-        const bundleConfigInjected = () => ({ ...defaultPermissionInjected(), ...approvalReviewInjected(), ...queueSubmitInjected() })
+        const bundleConfigInjected = () => ({ ...approvalReviewInjected(), ...queueSubmitInjected() })
         const workspaceModelInjected = () => ({
           loadWorkspaceModel: async workspaceId => remoteValue(
             await queueRemote.getWorkspaceDefaultModel({ workspaceId }),
@@ -4378,13 +4100,6 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: workspaceModelInjected,
         }, WorkspaceModelDialog))
-        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
-          name: 'settings.general.group.display.item',
-          id: 'queue-reorder-default-permission',
-          order: 1,
-          locale: NS,
-          inject: defaultPermissionInjected,
-        }, DefaultPermissionControl))
         ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
           name: 'settings.general.group.display.item',
           id: 'queue-reorder-approval-review',

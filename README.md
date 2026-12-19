@@ -1,6 +1,6 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑、会话搜索、流程宏、目标守卫、新会话默认权限（含“自动审查”）、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
+DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑、会话搜索、流程宏、目标守卫、DSH 原生“会话默认权限”中的“自动审查 (EXP)”选项、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
 
 开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
@@ -101,15 +101,14 @@ DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提�
 
 实测（`0.3.0-rc.4`，隔离 `testhome3`）：正常 Ctrl+C 关闭后日志仍保留两个 pending message id；重启并打开同一会话，UI 显示“2 条排队消息：甲、乙”；再次正常关闭、重启，两条仍在；发送一次唤醒消息后，队列按甲→乙继续执行并清空。
 
-## 9. 新会话默认权限（含“自动审查”）
+## 9. DSH 原生“会话默认权限”增加“自动审查 (EXP)”
 
-DSH 原生的“会话默认权限”只列出可配置的预设，实验性“自动审查”（`auto`）不能设为默认。本插件补充了一个“新会话默认权限”选项：
+DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设，实验性的 `auto` 预设只能用于当前会话。本插件在保留原生设置控件的前提下，让 **设置 → 通用设置 → 会话默认权限** 的下拉框多出 **自动审查 (EXP)** 选项（需要已启用 `@deepseek-ai/dsh-experimental-auto-review`）；不再额外渲染自己的“新会话默认权限”下拉框，选择直接保存在 DSH 的 `permission.defaultPreset` 设置中。
 
-1. 打开 **设置 → 通用设置 → 新会话默认权限**，或在 **插件 → DSH 增强** 详情页中修改同一个选项。
-2. 可选“跟随 DSH 设置”（默认，不覆盖原生默认），或“仅可查看 / 工作区内修改 / 完全权限 / 自动审查”。只列出 DSH 当前提供的预设；例如“自动审查”需要已启用 `@deepseek-ai/dsh-experimental-auto-review`。
-3. 选择“自动审查”或“完全权限”时会先显示确认。选择“自动审查”后，之后每个新会话开始（包括尚未开始对话的空白会话）都会自动切换到“自动审查”。已经开始对话的现有会话保持原来的权限；当前会话仍可在输入框权限菜单里切换，不影响下次新建会话。
-4. 选择保存在 `$DSH_HOME/better-tools/default-permission.json`。若之后所选模式不可用（例如关闭了自动审查），新会话沿用 DSH 默认并写 Host 告警，不会阻塞会话创建。
-
+1. 打开 **设置 → 通用设置 → 会话默认权限**，选择“自动审查 (EXP)”。之后每个新会话都会从 `auto` 开始；已经开始对话的现有会话保持原来的权限，当前会话仍可在输入框权限菜单里切换。
+2. DSH 的 `catalog.defaultOptions` 原本只枚举配置表中的预设（不含 `auto`）；插件在 Host 侧把实时可用的 `auto` 加入该列表，并将标签显示为“自动审查 (EXP)”。同时兼容 DSH 启动时 `defaultPreset: "auto"` 的构造检查，以及自动审查集成较晚注册的时序。
+3. 升级后首次启动会把旧版 `$DSH_HOME/better-tools/default-permission.json` 中的值迁移到原生设置（若用户已在原生设置中明确选过默认值，则以原生设置为准），并把旧文件改名为 `default-permission.json.migrated`。
+4. 若之后禁用自动审查（`auto` 不在可用预设中），当前默认会退回“工作区内修改”并写 Host 告警；原生权限选择与新建会话不会被阻塞。
 ## 10. 本地文件链接路径（按操作系统）
 
 为避免模型把 Windows 绝对路径也写成 `/D:/...`，插件通过 `systemPrompt.section` 增加一段路径规范提示（`queue-reorder:file-link-paths`，order 955）：
@@ -156,9 +155,9 @@ DSH 原生的“会话默认权限”只列出可配置的预设，实验性“�
 node --test test/*.test.mjs
 ```
 
-测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、带附件消息读回为草稿附件并追加到已有输入框草稿、`readFileAttachment` 流式读取、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、默认权限校验/持久化/新会话应用、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、机械检查规则（JS/PowerShell/Shell/Python）、模型/机械/指定模型与回退模式、Auto review 标题保持、审批分析设置校验与持久化、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 验证图片/文件消息回到输入框编辑及已有草稿保留，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
+测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、带附件消息读回为草稿附件并追加到已有输入框草稿、`readFileAttachment` 流式读取、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、原生权限目录的自动审查选项/EXP 标签、旧默认权限迁移与不可用回退、Auto 预设原型补丁、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、机械检查规则（JS/PowerShell/Shell/Python）、模型/机械/指定模型与回退模式、Auto review 标题保持、审批分析设置校验与持久化、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 验证图片/文件消息回到输入框编辑及已有草稿保留，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
 
-当前单元测试 48 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 50 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 
