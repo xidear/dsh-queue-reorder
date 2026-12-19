@@ -24,6 +24,7 @@
   },
   "files": [
     "index.js",
+    "approval-mechanical.js",
     "typert.host.js",
     "client.js",
     "cordis.patch.yml",

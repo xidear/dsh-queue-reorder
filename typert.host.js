@@ -793,13 +793,35 @@ export function createApprovalReviewSettingsRequestSchema() {
   return {
     parse(value) {
       if (!isRecord(value)) throw new TypeError('queueReorder: approval review settings request must be an object')
+      const keys = Object.keys(value)
+      if (keys.length === 0) throw new TypeError('queueReorder: approval review settings request must contain at least one field')
       for (const key of Object.keys(value)) {
-        if (key !== 'autoAllowReadOnly') throw new TypeError(`queueReorder: unexpected approval review settings field "${key}"`)
+        if (!['autoAllowReadOnly', 'reviewMode', 'reviewModelSource', 'reviewProvider', 'reviewModel'].includes(key)) {
+          throw new TypeError(`queueReorder: unexpected approval review settings field "${key}"`)
+        }
       }
-      if (typeof value.autoAllowReadOnly !== 'boolean') {
+      if (Object.hasOwn(value, 'autoAllowReadOnly') && typeof value.autoAllowReadOnly !== 'boolean') {
         throw new TypeError('queueReorder: autoAllowReadOnly must be a boolean')
       }
-      return { autoAllowReadOnly: value.autoAllowReadOnly }
+      if (Object.hasOwn(value, 'reviewMode') && value.reviewMode !== 'model' && value.reviewMode !== 'rules') {
+        throw new TypeError('queueReorder: reviewMode must be "model" or "rules"')
+      }
+      if (Object.hasOwn(value, 'reviewModelSource') && value.reviewModelSource !== 'session' && value.reviewModelSource !== 'custom') {
+        throw new TypeError('queueReorder: reviewModelSource must be "session" or "custom"')
+      }
+      if (Object.hasOwn(value, 'reviewProvider') && (typeof value.reviewProvider !== 'string' || value.reviewProvider.length > 200)) {
+        throw new TypeError('queueReorder: reviewProvider must be a string of at most 200 characters')
+      }
+      if (Object.hasOwn(value, 'reviewModel') && (typeof value.reviewModel !== 'string' || value.reviewModel.length > 200)) {
+        throw new TypeError('queueReorder: reviewModel must be a string of at most 200 characters')
+      }
+      return {
+        ...(Object.hasOwn(value, 'autoAllowReadOnly') ? { autoAllowReadOnly: value.autoAllowReadOnly } : {}),
+        ...(Object.hasOwn(value, 'reviewMode') ? { reviewMode: value.reviewMode } : {}),
+        ...(Object.hasOwn(value, 'reviewModelSource') ? { reviewModelSource: value.reviewModelSource } : {}),
+        ...(Object.hasOwn(value, 'reviewProvider') ? { reviewProvider: value.reviewProvider } : {}),
+        ...(Object.hasOwn(value, 'reviewModel') ? { reviewModel: value.reviewModel } : {}),
+      }
     },
   }
 }
@@ -807,12 +829,18 @@ export function createApprovalReviewSettingsRequestSchema() {
 const approvalReviewSettingsRequestCodec = Object.freeze({
   mode: 'strict',
   typeSymbol: 'dsh-queue-reorder#ApprovalReviewSettingsRequest',
-  description: 'Whether a read-only plugin-manager listing escalation is granted automatically without showing the approval card.',
+  description: 'Approval-review settings: the one-shot read-only listing switch, the analysis mode (model or rules), and the selected model source/provider/model.',
   create: createApprovalReviewSettingsRequestSchema,
   jsonSchema: {
     type: 'object',
-    properties: { autoAllowReadOnly: { type: 'boolean' } },
-    required: ['autoAllowReadOnly'],
+    properties: {
+      autoAllowReadOnly: { type: 'boolean' },
+      reviewMode: { type: 'string', enum: ['model', 'rules'] },
+      reviewModelSource: { type: 'string', enum: ['session', 'custom'] },
+      reviewProvider: { type: 'string', maxLength: 200 },
+      reviewModel: { type: 'string', maxLength: 200 },
+    },
+    minProperties: 1,
     additionalProperties: false,
   },
 })

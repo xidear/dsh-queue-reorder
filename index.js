@@ -4,6 +4,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { runMechanicalChecks } from './approval-mechanical.js'
 
 const SERVICE_KEY = 'queueReorder'
 // Cordis uses this global symbol to recognise services whose methods read the
@@ -1032,20 +1033,38 @@ export function createQueueReorderService(ctx, options = {}) {
         return writeDefaultPermission(request.value)
       })
     },
-    getApprovalReviewSettings() {
+    async getApprovalReviewSettings() {
       const settings = readApprovalReviewSettings(approvalReviewFile)
-      return { autoAllowReadOnly: settings.autoAllowReadOnly }
+      let catalog = { groups: [], failures: [], default: null }
+      const controller = ctx.get('modelController')
+      if (controller !== undefined && typeof controller.catalog === 'function') {
+        try {
+          const value = await controller.catalog()
+          if (value !== null && typeof value === 'object') catalog = value
+        } catch {
+          // The settings form remains usable without a catalog; custom selections will just be empty.
+        }
+      }
+      const { valid: _valid, ...publicSettings } = settings
+      return { ...publicSettings, catalog }
     },
     async setApprovalReviewSettings(request, signal) {
       assertApprovalReviewSettingsRequest(request)
       signal?.throwIfAborted()
       return runApprovalReviewOperation(async () => {
         signal?.throwIfAborted()
+        const next = loadApprovalReviewSettings(approvalReviewFile)
+        for (const key of APPROVAL_REVIEW_SETTING_KEYS) {
+          if (Object.hasOwn(request, key)) next[key] = request[key]
+        }
+        if ((next.reviewProvider === '') !== (next.reviewModel === '')) {
+          throw new TypeError('queueReorder: reviewProvider and reviewModel must be selected together')
+        }
         await mkdir(path.dirname(approvalReviewFile), { recursive: true })
         const temporary = `${approvalReviewFile}.${process.pid}.${randomUUID()}.tmp`
-        await writeFile(temporary, JSON.stringify({ version: 1, autoAllowReadOnly: request.autoAllowReadOnly }, null, 2), 'utf8')
+        await writeFile(temporary, JSON.stringify({ version: 1, ...next }, null, 2), 'utf8')
         await rename(temporary, approvalReviewFile)
-        return { autoAllowReadOnly: request.autoAllowReadOnly }
+        return { ...next }
       })
     },
     getQueueSubmitSettings() {
@@ -1228,6 +1247,7 @@ export function approvalActionLabel(toolName, args = {}) {
     return { ...label, action, readonly, autoAllowable: readonly }
   }
   if (name === 'bash' || name === 'pwsh') return { zh: '运行一条命令', en: 'run a command', readonly: false, autoAllowable: false }
+  if (name === 'run_code') return { zh: '运行工具脚本', en: 'run a tool script', readonly: false, autoAllowable: false }
   if (name === 'terminal_send') return { zh: '向终端发送输入', en: 'send input to a terminal', readonly: false, autoAllowable: false }
   if (name === 'write') return { zh: '写入文件', en: 'write a file', readonly: false, autoAllowable: false }
   if (name === 'edit') return { zh: '编辑文件', en: 'edit a file', readonly: false, autoAllowable: false }
@@ -1387,7 +1407,7 @@ export function extractApprovalScriptPaths(text, baseDir) {
 export function collectApprovalScripts(args = {}, cwd, options = {}) {
   const maxScripts = Number.isSafeInteger(options.maxScripts) && options.maxScripts > 0 ? options.maxScripts : 6
   const maxScriptChars = Number.isSafeInteger(options.maxScriptChars) && options.maxScriptChars > 0 ? options.maxScriptChars : 80000
-  const seedText = [args.command, args.text, args.file_path, args.path].filter(value => typeof value === 'string').join('\n')
+  const seedText = [args.command, args.text, args.code, args.file_path, args.path].filter(value => typeof value === 'string').join('\n')
   const queue = extractApprovalScriptPaths(seedText, cwd || process.cwd())
   const seen = new Set()
   const files = []
@@ -1512,38 +1532,96 @@ export function parseApprovalAnalysis(text) {
   }
 }
 
+function approvalMechanicalResult(mechanical, fallbackReason) {
+  return {
+    mode: 'rules',
+    source: 'rules',
+    ...(fallbackReason === undefined || fallbackReason === '' ? {} : { fallbackReason }),
+    summary: mechanical.summary,
+    steps: mechanical.steps,
+    reads: mechanical.reads,
+    changes: mechanical.changes,
+    evidence: [],
+    severity: mechanical.severity,
+    attention: mechanical.attention,
+    confidence: mechanical.confidence,
+    mechanical: {
+      findings: mechanical.findings,
+      counts: mechanical.counts,
+      checkedFiles: mechanical.checkedFiles,
+    },
+  }
+}
+
 /**
- * Ask the session's own model to inspect the real command and script bodies. The call is
- * kept out of the Session log. Every failure/timeout is the caller's cue to show the card
- * without an AI explanation rather than to block the approval.
+ * Review one shell command using the configured strategy: a model (session model by
+ * default, or a dedicated configured provider/model) or local mechanical rules. A model
+ * failure (or an incomplete custom selection) falls back to the mechanical result rather
+ * than blocking the approval; every model call is kept out of the Session log.
  */
 export function createApprovalAnalyzer(ctx, options = {}) {
   const timeoutMs = Number.isSafeInteger(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 60000
   const maxScriptChars = Number.isSafeInteger(options.maxScriptChars) && options.maxScriptChars > 0 ? options.maxScriptChars : 80000
+  const readSettings = typeof options.settings === 'function'
+    ? options.settings
+    : () => readApprovalReviewSettings(options.approvalReviewFile ?? defaultApprovalReviewFile())
   return async function analyzeApproval(request, call) {
-    const session = request?.agent?.session
-    const llm = ctx.get('llm')
-    if (session === undefined || llm === undefined || typeof llm.stream !== 'function') return undefined
-    let header
-    try {
-      header = session.requestHeader?.()
-    } catch {
-      return undefined
-    }
-    const provider = header?.config?.provider
-    const model = header?.config?.model
-    if (typeof provider !== 'string' || provider === '' || typeof model !== 'string' || model === '') return undefined
     const args = approvalArgs(call?.argsRaw) ?? {}
-    const cwd = typeof session.header?.cwd === 'string' ? session.header.cwd : undefined
-    const inlineCommand = typeof args.command === 'string' ? args.command : (typeof args.text === 'string' ? args.text : '')
+    const session = request?.agent?.session
+    const cwd = typeof session?.header?.cwd === 'string' ? session.header.cwd : undefined
+    const inlineCommand = typeof args.command === 'string' ? args.command : (typeof args.text === 'string' ? args.text : (typeof args.code === 'string' ? args.code : ''))
+    const toolName = call?.name ?? request?.toolName ?? 'tool'
+    const scripts = collectApprovalScripts(args, cwd, {
+      maxScriptChars,
+      ...(Number.isSafeInteger(options.maxScripts) ? { maxScripts: options.maxScripts } : {}),
+    })
+    const mechanical = runMechanicalChecks(scripts, {
+      inlineCommand,
+      tool: toolName,
+      justification: typeof args.justification === 'string' ? args.justification : '',
+      description: typeof args.description === 'string' ? args.description : '',
+    })
+    let settings
+    try {
+      settings = readSettings()
+    } catch {
+      settings = approvalReviewDefaults()
+    }
+    if (settings?.reviewMode === 'rules') return approvalMechanicalResult(mechanical)
+
+    const llm = ctx.get('llm')
+    if (session === undefined || llm === undefined || typeof llm.stream !== 'function') {
+      return approvalMechanicalResult(mechanical, '模型服务不可用')
+    }
+    let provider
+    let model
+    let source = 'session'
+    if (settings?.reviewModelSource === 'custom') {
+      source = 'custom'
+      provider = typeof settings.reviewProvider === 'string' ? settings.reviewProvider : ''
+      model = typeof settings.reviewModel === 'string' ? settings.reviewModel : ''
+      if (provider === '' || model === '') return approvalMechanicalResult(mechanical, '尚未配置指定模型')
+    } else {
+      let header
+      try {
+        header = session.requestHeader?.()
+      } catch {
+        header = undefined
+      }
+      provider = header?.config?.provider
+      model = header?.config?.model
+      if (typeof provider !== 'string' || provider === '' || typeof model !== 'string' || model === '') {
+        return approvalMechanicalResult(mechanical, '当前会话没有可用模型')
+      }
+    }
     const payload = {
-      tool: call?.name ?? request?.toolName ?? 'tool',
+      tool: toolName,
       cwd: cwd ?? '',
       inlineCommand: approvalClip(inlineCommand, 6000),
       toolJustification: typeof args.justification === 'string' ? approvalClip(args.justification, 2000) : '',
       toolDescription: typeof args.description === 'string' ? approvalClip(args.description, 1000) : '',
       userRequest: lastApprovalUserRequest(session, 2400),
-      scripts: collectApprovalScripts(args, cwd, { maxScriptChars, ...(Number.isSafeInteger(options.maxScripts) ? { maxScripts: options.maxScripts } : {}) }),
+      scripts,
     }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(new Error('approval analysis timed out')), timeoutMs)
@@ -1577,7 +1655,21 @@ export function createApprovalAnalyzer(ctx, options = {}) {
         }
       }
       if (!finished) throw new Error('approval analysis stream ended without a finish chunk')
-      return parseApprovalAnalysis(text)
+      const analysis = parseApprovalAnalysis(text)
+      return {
+        ...analysis,
+        mode: 'model',
+        source,
+        provider,
+        model,
+        mechanical: {
+          findings: mechanical.findings,
+          counts: mechanical.counts,
+          checkedFiles: mechanical.checkedFiles,
+        },
+      }
+    } catch (error) {
+      return approvalMechanicalResult(mechanical, error instanceof Error ? error.message : String(error))
     } finally {
       clearTimeout(timer)
     }
@@ -1654,55 +1746,104 @@ function assertQueueSubmitSettingsRequest(request) {
   }
 }
 
+const APPROVAL_REVIEW_DEFAULTS = Object.freeze({
+  autoAllowReadOnly: true,
+  reviewMode: 'model',
+  reviewModelSource: 'session',
+  reviewProvider: '',
+  reviewModel: '',
+})
+
+function approvalReviewDefaults() {
+  return { ...APPROVAL_REVIEW_DEFAULTS }
+}
+
+function normalizeApprovalReviewObject(parsed) {
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+  const auto = parsed.autoAllowReadOnly === undefined ? true : parsed.autoAllowReadOnly
+  if (typeof auto !== 'boolean') return undefined
+  const mode = parsed.reviewMode ?? 'model'
+  if (mode !== 'model' && mode !== 'rules') return undefined
+  const source = parsed.reviewModelSource ?? 'session'
+  if (source !== 'session' && source !== 'custom') return undefined
+  const provider = parsed.reviewProvider ?? ''
+  const model = parsed.reviewModel ?? ''
+  if (typeof provider !== 'string' || typeof model !== 'string' || provider.length > 200 || model.length > 200) return undefined
+  if ((provider === '') !== (model === '')) return undefined
+  return {
+    autoAllowReadOnly: auto,
+    reviewMode: mode,
+    reviewModelSource: source,
+    reviewProvider: provider,
+    reviewModel: model,
+  }
+}
+
 /**
- * Read the approval-review switch. A missing file means the documented default (on);
- * an existing but malformed file falls back conservatively to off so a typo never
- * silently bypasses the approval prompt.
+ * Read the approval-review configuration. A missing file means the defaults (auto-allow
+ * on, model review from the current session, with rules fallback); an existing but
+ * malformed file falls back conservatively to auto-allow off so a typo never silently
+ * bypasses the approval prompt.
  */
 export function readApprovalReviewSettings(file = defaultApprovalReviewFile()) {
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8'))
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.autoAllowReadOnly === 'boolean') {
-      return { autoAllowReadOnly: parsed.autoAllowReadOnly, valid: true }
-    }
-    return { autoAllowReadOnly: false, valid: false }
+    const normalized = normalizeApprovalReviewObject(parsed)
+    if (normalized !== undefined) return { ...normalized, valid: true }
+    return { ...approvalReviewDefaults(), autoAllowReadOnly: false, valid: false }
   } catch (error) {
     if (error !== null && typeof error === 'object' && error.code === 'ENOENT') {
-      return { autoAllowReadOnly: true, valid: true }
+      return { ...approvalReviewDefaults(), valid: true }
     }
-    return { autoAllowReadOnly: false, valid: false }
+    return { ...approvalReviewDefaults(), autoAllowReadOnly: false, valid: false }
   }
 }
 
 export function loadApprovalReviewSettings(file = defaultApprovalReviewFile()) {
-  const settings = readApprovalReviewSettings(file)
-  return { autoAllowReadOnly: settings.autoAllowReadOnly }
+  const { valid: _valid, ...settings } = readApprovalReviewSettings(file)
+  return settings
 }
+
+const APPROVAL_REVIEW_SETTING_KEYS = ['autoAllowReadOnly', 'reviewMode', 'reviewModelSource', 'reviewProvider', 'reviewModel']
 
 function assertApprovalReviewSettingsRequest(request) {
   if (request === null || typeof request !== 'object' || Array.isArray(request)) {
     throw new TypeError('queueReorder: approval review settings request must be an object')
   }
-  for (const key of Object.keys(request)) {
-    if (key !== 'autoAllowReadOnly') {
+  const keys = Object.keys(request)
+  if (keys.length === 0) throw new TypeError('queueReorder: approval review settings request must contain at least one field')
+  for (const key of keys) {
+    if (!APPROVAL_REVIEW_SETTING_KEYS.includes(key)) {
       throw new TypeError(`queueReorder: unexpected approval review settings field "${key}"`)
     }
   }
-  if (typeof request.autoAllowReadOnly !== 'boolean') {
+  if (Object.hasOwn(request, 'autoAllowReadOnly') && typeof request.autoAllowReadOnly !== 'boolean') {
     throw new TypeError('queueReorder: autoAllowReadOnly must be a boolean')
+  }
+  if (Object.hasOwn(request, 'reviewMode') && request.reviewMode !== 'model' && request.reviewMode !== 'rules') {
+    throw new TypeError('queueReorder: reviewMode must be "model" or "rules"')
+  }
+  if (Object.hasOwn(request, 'reviewModelSource') && request.reviewModelSource !== 'session' && request.reviewModelSource !== 'custom') {
+    throw new TypeError('queueReorder: reviewModelSource must be "session" or "custom"')
+  }
+  if (Object.hasOwn(request, 'reviewProvider') && (typeof request.reviewProvider !== 'string' || request.reviewProvider.length > 200)) {
+    throw new TypeError('queueReorder: reviewProvider must be a string of at most 200 characters')
+  }
+  if (Object.hasOwn(request, 'reviewModel') && (typeof request.reviewModel !== 'string' || request.reviewModel.length > 200)) {
+    throw new TypeError('queueReorder: reviewModel must be a string of at most 200 characters')
   }
 }
 
 /**
  * Build the prepended approval/request waterfall listener.
- * It only annotates language and, for a strictly read-only plugin-manager listing that asked
- * for sandbox escalation, returns the one-shot grant. Every other request falls through to
- * the original answerers unchanged.
+ * Sandbox escalations get a plain-language title and a strictly read-only plugin-manager
+ * listing may receive the one-shot grant. Any shell-command approval (including an Auto
+ * review hold, whose reason is not a sandbox escalation) gets a cached model/mechanical
+ * review before the native card is shown. Every request still reaches the native answerers.
  */
 export function createApprovalReviewHandler(options = {}) {
   return function reviewApproval(request, next) {
     const parsed = parseSandboxEscalation(request?.reason)
-    if (parsed === undefined) return next()
     let call
     try {
       call = findApprovalToolCall(request)
@@ -1712,22 +1853,24 @@ export function createApprovalReviewHandler(options = {}) {
     const toolName = call?.name ?? request?.toolName
     const args = approvalArgs(call?.argsRaw) ?? {}
     const label = approvalActionLabel(toolName, args)
-    const title = approvalEscalationTitle(parsed.mode, label)
-    try {
-      // Replace all previous locale variants: their other-language copies would otherwise
-      // still show the old raw sentence to a user whose UI is neither zh nor en.
-      request.displayReason = { ...title }
-    } catch {
-      // Presentation must never break the decision path.
-    }
-    if (label.autoAllowable === true && request?.toolName === 'plugin_manager' && call?.name === 'plugin_manager') {
-      const settings = typeof options.settings === 'function'
-        ? options.settings()
-        : (options.settings ?? loadApprovalReviewSettings())
-      if (settings?.autoAllowReadOnly !== false) return Promise.resolve('allowed-once')
+    if (parsed !== undefined) {
+      const title = approvalEscalationTitle(parsed.mode, label)
+      try {
+        // Replace all previous locale variants: their other-language copies would otherwise
+        // still show the old raw sentence to a user whose UI is neither zh nor en.
+        request.displayReason = { ...title }
+      } catch {
+        // Presentation must never break the decision path.
+      }
+      if (label.autoAllowable === true && request?.toolName === 'plugin_manager' && call?.name === 'plugin_manager') {
+        const settings = typeof options.settings === 'function'
+          ? options.settings()
+          : (options.settings ?? loadApprovalReviewSettings())
+        if (settings?.autoAllowReadOnly !== false) return Promise.resolve('allowed-once')
+      }
     }
     if (typeof options.analyze === 'function' && typeof request?.callId === 'string'
-      && (toolName === 'bash' || toolName === 'pwsh' || toolName === 'terminal_send')) {
+      && (toolName === 'bash' || toolName === 'pwsh' || toolName === 'terminal_send' || toolName === 'run_code')) {
       return Promise.resolve()
         .then(() => options.analyze(request, call))
         .then((analysis) => {
@@ -1748,8 +1891,10 @@ export function createApprovalReviewHandler(options = {}) {
 }
 
 export function apply(ctx) {
+  console.error('[queue-reorder-probe] apply; permissionPresets=' + (ctx.get('permissionPresets') !== undefined))
   const approvalAnalyses = new Map()
-  const service = createQueueReorderService(ctx, { approvalAnalyses })
+  const approvalReviewFile = defaultApprovalReviewFile()
+  const service = createQueueReorderService(ctx, { approvalAnalyses, approvalReviewFile })
   ctx.provide(SERVICE_KEY, service)
   const objectiveGuard = createObjectiveGuard(ctx)
   const warn = (message) => {
@@ -1758,7 +1903,7 @@ export function apply(ctx) {
   }
   ctx.on('approval/request', createApprovalReviewHandler({
     analyses: approvalAnalyses,
-    analyze: createApprovalAnalyzer(ctx),
+    analyze: createApprovalAnalyzer(ctx, { approvalReviewFile }),
     warn,
   }), { prepend: true })
   const agents = ctx.get('agents')
