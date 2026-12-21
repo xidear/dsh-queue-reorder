@@ -2,6 +2,7 @@ window.__ModuleLoader__.load({
   id: 'dsh-queue-reorder',
   factory(require) {
     const React = require('react')
+    const { ImageLightbox } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
     const { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } = React
 
@@ -17,23 +18,22 @@ window.__ModuleLoader__.load({
       'queue.count': '{n} 条排队消息',
       'queue.sending': '发送中…',
       'queue.image': '排队消息图片',
+      'queue.image.open': '点击预览图片',
+      'queue.image.dialog': '图片预览',
+      'queue.image.close': '关闭图片预览',
       'queue.file': '排队文件 {name}',
       'queue.edit': '编辑排队消息',
-      'queue.edit.unsupported': '包含非文本内容，暂不支持编辑',
-      'queue.save': '保存排队消息',
-      'queue.cancelEdit': '取消编辑',
+      'queue.edit.unsupported': '这条排队消息包含无法放回输入框的内容，暂不支持编辑',
       'queue.remove': '删除排队消息',
       'queue.steer': '插话发送',
       'queue.steer.unavailable': '仅运行中可插话发送',
-      'queue.editFailed': '编辑失败：这条消息可能已经开始发送。',
       'queue.removeFailed': '删除失败：这条消息可能已经开始发送。',
       'queue.steerFailed': '插话发送失败，请重试。',
-      'queue.edit.attachmentsHint': '编辑文字（保留图片与文件）',
-      'queue.edit.attachmentsPlaceholder': '输入说明文字，图片与文件会保留',
       'queue.edit.composerHint': '回到输入框编辑（保留已输入内容）',
       'queue.edit.composerFailed': '回到输入框编辑失败：请重试；输入框已有内容不会丢失。',
       'queue.edit.composerBusy': '输入框正在发送消息，请发送完成后再编辑。',
       'queue.edit.composerDone': '已回到输入框，可继续编辑后发送',
+      'queue.editReturned': '已把编辑后的消息放回原位置：第 {position} 条，共 {total} 条',
       'queue.dragHandle': '拖动调整第 {position} 条排队消息（共 {total} 条）',
       'queue.dragHint': '拖动调整顺序，或用上下方向键移动',
       'queue.reorderFailed': '调整顺序失败：这条消息可能已经开始发送。',
@@ -128,6 +128,8 @@ window.__ModuleLoader__.load({
       'approval.preview.input': '要输入终端的文字',
       'approval.preview.patch': '补丁内容',
       'approval.preview.args': '参数',
+      'approval.preview.code': '脚本代码',
+      'approval.preview.newContent': '将写入的新内容',
       'approval.scope.full': '仅这一次调用可使用完全访问权限（danger-full-access）：不受工作区沙箱限制，可以读写本机上的其他位置。',
       'approval.scope.workspace': '仅这一次调用可使用工作区写入权限（workspace-write）：可以写入当前工作区。',
       'approval.scope.readonly': '仅这一次调用可使用只读权限（read-only）。',
@@ -175,7 +177,40 @@ window.__ModuleLoader__.load({
       'approval.terminal.title': '向终端输入文字',
       'approval.terminal.detail': '会把这段文字发送到终端；如果以回车结束，它会被当作命令执行。',
       'approval.tool.generic': '调用工具 {tool}',
-      'approval.tool.genericDetail': '这是工具自己发起的确认请求；请结合卡片上方的说明和原始参数判断。',
+      'approval.tool.genericDetail': '没有为这个工具内置专门说明；本次实际参数见下方。批准后会按这些参数执行。',
+      'approval.tool.readonlyDetail': '这是一个只读工具：只读取信息，不会修改文件。',
+      'approval.args.summary': '（{summary}）',
+      'approval.webSearch.action': '联网搜索：{query}',
+      'approval.webSearch.effect': '会把查询发送给搜索服务并读取结果；不修改本地文件。',
+      'approval.webFetch.action': '读取网页：{url}',
+      'approval.webFetch.effect': '会请求这个地址并读取返回内容；只是读取，但会把请求发给该网站。',
+      'approval.glob.action': '查找文件：{pattern}{where}',
+      'approval.glob.where': '（在 {path} 下）',
+      'approval.glob.effect': '只列出匹配的文件路径，不修改文件。',
+      'approval.grep.action': '搜索文件内容：{pattern}{where}',
+      'approval.grep.effect': '只读取文件并返回匹配行，不修改文件。',
+      'approval.readImage.action': '查看图片：{path}',
+      'approval.readImage.effect': '只读取并展示这张图片，不修改文件。',
+      'approval.skill.action': '加载技能说明：{name}',
+      'approval.skill.effect': '只读取这项技能的说明和参考资料，不直接执行操作。',
+      'approval.todo.action': '更新任务清单（{count} 项）',
+      'approval.todo.effect': '只会更新当前对话中的任务清单，不修改文件。',
+      'approval.question.action': '向你提问：{question}',
+      'approval.question.effect': '只是向你显示问题并等待回答，不会执行操作或修改文件。',
+      'approval.subagent.action': '启动子代理：{description}',
+      'approval.subagent.effect': '会创建并运行一个子代理来完成任务；子代理也会调用工具，受同样的权限规则约束。',
+      'approval.sendMessage.action': '给子代理 {agent} 发消息',
+      'approval.sendMessage.effect': '只向现有子代理投递消息，由它继续执行任务。',
+      'approval.schedule.action': '修改定时任务：{title}',
+      'approval.schedule.effect': '会保存或修改定时任务；到点后会按设定提示会话执行。',
+      'approval.goal.action': '更新会话目标',
+      'approval.goal.effect': '会更新当前会话的持久目标或约束，不修改文件。',
+      'approval.cua.action': '操作桌面应用',
+      'approval.cua.effect': '可以读取桌面界面并模拟鼠标、键盘操作；请核对下面的动作参数。',
+      'approval.mcp.action': '调用 MCP 工具 {server} / {tool}',
+      'approval.mcp.effect': '由 MCP 服务 {server} 提供；具体行为取决于该服务的实现，本次参数见下方。',
+      'approval.code.action': '运行一段脚本代码',
+      'approval.code.effect': '会执行这段脚本；脚本可以调用其它工具并读写文件，请核对下面的代码。',
       'approval.targetUnknown': '（未填写）',
       'approval.noArgs': '（无参数）',
       'approvalSetting.title': '只读插件列表自动放行',
@@ -248,23 +283,22 @@ window.__ModuleLoader__.load({
       'queue.count': '{n} queued messages',
       'queue.sending': 'Sending…',
       'queue.image': 'Queued message image',
+      'queue.image.open': 'Open image preview',
+      'queue.image.dialog': 'Image preview',
+      'queue.image.close': 'Close image preview',
       'queue.file': 'Queued file {name}',
       'queue.edit': 'Edit queued message',
-      'queue.edit.unsupported': 'Contains non-text content; editing is not supported yet',
-      'queue.save': 'Save queued message',
-      'queue.cancelEdit': 'Cancel editing',
+      'queue.edit.unsupported': 'This queued message contains content that cannot be returned to the composer, so editing is not supported',
       'queue.remove': 'Remove queued message',
       'queue.steer': 'Steer queued message',
       'queue.steer.unavailable': 'Steering is available only while the agent is running',
-      'queue.editFailed': 'Edit failed: this message may have already started sending.',
       'queue.removeFailed': 'Removal failed: this message may have already started sending.',
       'queue.steerFailed': 'Steering failed. Try again.',
-      'queue.edit.attachmentsHint': 'Edit text (keeps images and files)',
-      'queue.edit.attachmentsPlaceholder': 'Add message text; images and files are kept',
       'queue.edit.composerHint': 'Edit in the composer (keeps your current draft)',
       'queue.edit.composerFailed': 'Could not move this message into the composer. Try again; your current draft is preserved.',
       'queue.edit.composerBusy': 'The composer is sending a message. Try editing again when it finishes.',
       'queue.edit.composerDone': 'Moved to the composer for editing',
+      'queue.editReturned': 'Edited message returned to its original queue position: {position} of {total}',
       'queue.dragHandle': 'Drag queued message {position} of {total} to reorder',
       'queue.dragHint': 'Drag to reorder, or use the up and down arrow keys',
       'queue.reorderFailed': 'Could not reorder: this message may have already started sending.',
@@ -359,6 +393,8 @@ window.__ModuleLoader__.load({
       'approval.preview.input': 'Text to send to the terminal',
       'approval.preview.patch': 'Patch content',
       'approval.preview.args': 'Arguments',
+      'approval.preview.code': 'Script code',
+      'approval.preview.newContent': 'New content to write',
       'approval.scope.full': 'This one call may use Full access (danger-full-access): it is not confined to the workspace and may read or write elsewhere on this computer.',
       'approval.scope.workspace': 'This one call may use Workspace write (workspace-write): it may write inside the current workspace.',
       'approval.scope.readonly': 'This one call may use Read-only access (read-only).',
@@ -406,7 +442,40 @@ window.__ModuleLoader__.load({
       'approval.terminal.title': 'Type text into a terminal',
       'approval.terminal.detail': 'Sends this text to the terminal; if it ends with Enter, it runs as a command.',
       'approval.tool.generic': 'Call tool {tool}',
-      'approval.tool.genericDetail': 'This confirmation comes from the tool itself; judge it from the request above and the raw arguments.',
+      'approval.tool.genericDetail': 'No built-in plain-language description exists for this tool. Its actual arguments are below; the call will run with those arguments if allowed.',
+      'approval.tool.readonlyDetail': 'This is a read-only tool: it reads information without changing files.',
+      'approval.args.summary': ' ({summary})',
+      'approval.webSearch.action': 'Search the web: {query}',
+      'approval.webSearch.effect': 'Sends the query to a search service and reads the results; it does not modify local files.',
+      'approval.webFetch.action': 'Read a web page: {url}',
+      'approval.webFetch.effect': 'Requests this URL and reads the response. It is a read, but the request is sent to that website.',
+      'approval.glob.action': 'Find files: {pattern}{where}',
+      'approval.glob.where': ' (under {path})',
+      'approval.glob.effect': 'Lists matching file paths only; it does not modify files.',
+      'approval.grep.action': 'Search file contents: {pattern}{where}',
+      'approval.grep.effect': 'Only reads files and returns matching lines; it does not modify files.',
+      'approval.readImage.action': 'View image: {path}',
+      'approval.readImage.effect': 'Only reads and displays this image; it does not modify files.',
+      'approval.skill.action': 'Load skill instructions: {name}',
+      'approval.skill.effect': 'Only reads this skill’s instructions and references; it does not execute anything itself.',
+      'approval.todo.action': 'Update task list ({count} items)',
+      'approval.todo.effect': 'Only updates the task list shown in this conversation; it does not modify files.',
+      'approval.question.action': 'Ask you: {question}',
+      'approval.question.effect': 'Only shows you a question and waits for an answer; it does not run tools or modify files.',
+      'approval.subagent.action': 'Start a subagent: {description}',
+      'approval.subagent.effect': 'Creates and runs a subagent for the task; it can also call tools and is subject to the same permission rules.',
+      'approval.sendMessage.action': 'Send a message to subagent {agent}',
+      'approval.sendMessage.effect': 'Delivers a message to an existing subagent so it can continue its task.',
+      'approval.schedule.action': 'Change a scheduled task: {title}',
+      'approval.schedule.effect': 'Saves or changes a scheduled task; when it fires it prompts the conversation with the configured text.',
+      'approval.goal.action': 'Update the session goal',
+      'approval.goal.effect': 'Updates the persistent goal or constraints of this conversation; it does not modify files.',
+      'approval.cua.action': 'Operate desktop apps',
+      'approval.cua.effect': 'May read the desktop UI and simulate mouse or keyboard input; verify the action arguments below.',
+      'approval.mcp.action': 'Call MCP tool {server} / {tool}',
+      'approval.mcp.effect': 'Provided by the MCP server {server}; what it does depends on that server. The actual arguments are below.',
+      'approval.code.action': 'Run a script',
+      'approval.code.effect': 'Executes this script; the script may call other tools and read or write files. Verify the code below.',
       'approval.targetUnknown': '(not given)',
       'approval.noArgs': '(no arguments)',
       'approvalSetting.title': 'Auto-allow read-only plugin listings',
@@ -487,11 +556,12 @@ window.__ModuleLoader__.load({
 .dsh-queue-reorder-count{flex:1 1 auto;min-width:0;font-family:Inter, var(--dsw-font-family);font-size:13px;font-weight:500;line-height:24px;}
 .dsh-queue-reorder-chevron{display:grid;flex:none;place-items:center;width:14px;height:14px;color:var(--dsw-alias-label-tertiary);}
 .dsh-queue-reorder-list{max-height:180px;overflow-y:auto;margin:0;padding:0;list-style:none;}
-.dsh-queue-reorder-listDragging{user-select:none;}
+.dsh-queue-reorder-listDragging{user-select:none;cursor:grabbing;}
+.dsh-queue-reorder-listDragging .dsh-queue-reorder-row{will-change:transform;}
 .dsh-queue-reorder-row{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 5px 4px 12px;border-radius:var(--dsw-radius-md);}
 .dsh-queue-reorder-rowWithHandle{gap:8px;padding-left:5px;}
 .dsh-queue-reorder-row + .dsh-queue-reorder-row{box-shadow:inset 0 1px 0 var(--dsw-alias-border-l1);}
-.dsh-queue-reorder-rowDragging{position:relative;z-index:1;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary);}
+.dsh-queue-reorder-rowDragging{position:relative;z-index:1;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary),0 6px 16px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);}
 .dsh-queue-reorder-handle{display:grid;flex:none;place-items:center;width:22px;height:28px;padding:0;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:grab;touch-action:none;}
 .dsh-queue-reorder-handle:active{cursor:grabbing;}
 .dsh-queue-reorder-handle:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:-2px;}
@@ -503,15 +573,19 @@ window.__ModuleLoader__.load({
 .dsh-queue-reorder-fileName{min-width:0;overflow:hidden;color:var(--dsw-alias-label-primary-dimmed);font:var(--dsw-font-xs-13);text-overflow:ellipsis;white-space:nowrap;}
 .dsh-queue-reorder-fileSize{flex:none;color:var(--dsw-alias-label-tertiary);font-size:10px;white-space:nowrap;}
 .dsh-queue-reorder-thumb{width:24px;height:24px;border:0.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-xs);background:var(--dsw-alias-bg-base);object-fit:cover;}
+.dsh-queue-reorder-thumbButton{display:inline-flex;flex:none;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:none;border-radius:var(--dsw-radius-xs);background:transparent;line-height:0;cursor:zoom-in;}
+.dsh-queue-reorder-thumbButton:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:2px;}
+@media (hover: hover){.dsh-queue-reorder-thumbButton:hover .dsh-queue-reorder-thumb{filter:brightness(1.1);}}
 .dsh-queue-reorder-preview{flex:1 1 auto;min-width:0;font:var(--dsw-font-xs-13);font-family:Inter, var(--dsw-font-family);color:var(--dsw-alias-label-primary-dimmed);}
 .dsh-queue-reorder-actions{display:flex;flex:none;align-items:center;gap:8px;}
 .dsh-queue-reorder-status{flex:none;color:var(--dsw-alias-label-tertiary);font:var(--dsw-font-xs-13);white-space:nowrap;}
 .dsh-queue-reorder-action{display:grid;flex:none;place-items:center;width:28px;height:28px;padding:0;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;}
 .dsh-queue-reorder-action:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:-2px;}
 .dsh-queue-reorder-action:disabled{cursor:default;opacity:0.45;}
-.dsh-queue-reorder-editor{box-sizing:border-box;flex:1 1 auto;min-width:0;min-height:28px;max-height:127px;margin:0;padding:3px 8px;border:0.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm);outline:none;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-13);font-family:Inter, var(--dsw-font-family);overflow-y:auto;resize:none;}
-.dsh-queue-reorder-editor:focus{border-color:var(--dsw-alias-state-business-primary);}
 .dsh-queue-reorder-srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+@media (prefers-reduced-motion: reduce){
+.dsh-queue-reorder-row{transition:none;}
+}
 @media (hover: hover){
 .dsh-queue-reorder-action:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}
 .dsh-queue-reorder-handle:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);}
@@ -1594,10 +1668,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CheckIcon({ size = 14 }) {
-      return h('svg', iconProps(size, '0 0 16 16'), iconPath('M2.25 8.5L5.49732 11.7473C5.90519 12.1552 6.57263 12.1344 6.95426 11.7018L13.75 4'))
-    }
-
     function CloseIcon({ size = 14 }) {
       return h('svg', iconProps(size, '0 0 16 16'), iconPath('M2.5 2.5L13.5 13.5'), iconPath('M13.5 2.5L2.5 13.5'))
     }
@@ -1651,8 +1721,20 @@ window.__ModuleLoader__.load({
     }
 
     function canEditQueueInComposer(content) {
-      const attachments = queueAttachments(content)
-      return attachments.length > 0 && attachments.length === content.filter(block => block.type !== 'text').length
+      return Array.isArray(content) && content.length > 0 && content.every(block => block !== null && typeof block === 'object' && (
+        block.type === 'text'
+        || ((block.type === 'image' || block.type === 'file') && block.attachment !== undefined)
+      ))
+    }
+
+    // Editing a queued message removes it from the queue and puts its content in the
+    // composer. Remember where it came from so the edited submission can return to that
+    // slot instead of landing at the tail of the queue.
+    const pendingQueueEditReturns = new Map()
+
+    function queueRowRpcId(row) {
+      const source = row?.source
+      return source?.kind === 'user' && typeof source.rpcId === 'string' && source.rpcId !== '' ? source.rpcId : null
     }
 
     const DOUBLE_ENTER_WINDOW_MS = 600
@@ -1702,7 +1784,28 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QueueThumb({ attachment, loadImage, label }) {
+    function QueuePreviewImage({ src, label, t }) {
+      const [open, setOpen] = useState(false)
+      const close = useCallback(() => { setOpen(false) }, [])
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button',
+          className: css.thumbButton,
+          'aria-label': t('queue.image.open'),
+          'aria-haspopup': 'dialog',
+          title: t('queue.image.open'),
+          onClick: () => { setOpen(true) },
+        }, h('img', { className: css.thumb, src, alt: label })),
+        open && h(ImageLightbox, {
+          src,
+          alt: label,
+          labels: { dialog: t('queue.image.dialog'), close: t('queue.image.close') },
+          onClose: close,
+        }),
+      )
+    }
+
+    function QueueThumb({ attachment, loadImage, label, t }) {
       const [url, setUrl] = useState(null)
       useEffect(() => {
         let alive = true
@@ -1714,48 +1817,11 @@ window.__ModuleLoader__.load({
       }, [attachment, loadImage])
       return url === null
         ? h('span', { className: css.thumb, 'aria-hidden': true })
-        : h('img', { className: css.thumb, src: url, alt: label })
-    }
-
-    function QueueInlineEditor({ value, label, onChange, onSave, onCancel, placeholder }) {
-      const ref = useRef(null)
-      useLayoutEffect(() => {
-        const node = ref.current
-        if (node === null) return
-        const fit = () => {
-          node.style.height = 'auto'
-          node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`
-        }
-        fit()
-        const observer = new ResizeObserver(fit)
-        observer.observe(node)
-        return () => { observer.disconnect() }
-      }, [value])
-      const onKeyDown = (event) => {
-        if (event.key === 'Escape') {
-          onCancel()
-          return
-        }
-        const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
-        if (event.key !== 'Enter' || event.shiftKey || composing) return
-        event.preventDefault()
-        onSave()
-      }
-      return h('textarea', {
-        ref,
-        autoFocus: true,
-        rows: 1,
-        className: css.editor,
-        'aria-label': label,
-        placeholder,
-        value,
-        onChange: event => onChange(event.currentTarget.value),
-        onKeyDown,
-      })
+        : h(QueuePreviewImage, { src: url, label, t })
     }
 
     function QueueReorderDock({
-      input: composer, submitFirstQueueItem, isSubmitFirstEnabled, useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, addAttachmentsToDraft, focusComposer, prepareQueueDraft, moveQueueItem, editQueueItem, steerQueueItem, renderFactorySlot, t,
+      sessionId, input: composer, submitFirstQueueItem, isSubmitFirstEnabled, useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, addAttachmentsToDraft, focusComposer, prepareQueueDraft, moveQueueItem, steerQueueItem, renderFactorySlot, t,
     }) {
       const inbox = useProjection('inbox')
       const pendingSubmissions = useSession(s => s.pendingSubmissions)
@@ -1777,44 +1843,39 @@ window.__ModuleLoader__.load({
       const rowCount = queue.length + pendingQueue.length
       const running = useSession(s => s.running)
       const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
-      const [editing, setEditing] = useState(null)
       const [busy, setBusy] = useState(null)
       const [collapsed, setCollapsed] = useState(true)
       const [drag, setDrag] = useState(null)
+      const [editReturnNonce, setEditReturnNonce] = useState(0)
       const [moving, setMoving] = useState(null)
       const [optimistic, setOptimistic] = useState(null)
       const [announcement, setAnnouncement] = useState('')
       const [submittingFirst, setSubmittingFirst] = useState(false)
       const [enterGate] = useState(() => createDoubleEnterGate())
       const dragOrigin = useRef(null)
+      const dragButtonRef = useRef(null)
       const listRef = useRef(null)
+      const flipPrevRects = useRef(new Map())
+      const flipAnimations = useRef(new Map())
       const optimisticTimer = useRef(null)
       const submittingFirstRef = useRef(false)
       const queueSubmit = useRef({ canSubmitFirst: false, run: () => {} })
       const listId = useId()
-      const cancelEdit = useCallback(() => { setEditing(null) }, [])
-      const changeEdit = useCallback((text) => {
-        setEditing(current => current === null ? null : { ...current, text })
-      }, [])
       const composerDraft = composer?.draft ?? ''
       const composerAttachmentCount = composer?.attachmentIds?.length ?? 0
       const composerPhase = composer?.phase ?? 'plain'
       const canSubmitFirst = queueMutable && queue.length > 0 && composer !== undefined
         && composerPhase === 'plain' && composerDraft.trim() === '' && composerAttachmentCount === 0
-        && editing === null && busy === null && moving === null && drag === null && !submittingFirst
+        && busy === null && moving === null && drag === null && !submittingFirst
 
       useEffect(() => {
         if (rowCount === 0 && !collapsed) setCollapsed(true)
-        if (editing === null || busy === editing.id || (queueMutable && queue.some(row => row.id === editing.id))) return
-        if (queueMutable && editing.text.trim() !== '' && editing.text !== editing.original && !appendToDraft(editing.text)) {
-          notify('error', t('queue.editFailed'))
-        }
-        setEditing(null)
-      }, [appendToDraft, busy, collapsed, editing, notify, queue, queueMutable, rowCount, t])
+      }, [collapsed, rowCount])
 
       useEffect(() => {
         if (drag !== null && !queue.some(row => row.id === drag.itemId)) {
           dragOrigin.current = null
+          dragButtonRef.current = null
           setDrag(null)
         }
       }, [drag, queue])
@@ -1833,7 +1894,7 @@ window.__ModuleLoader__.load({
 
       useEffect(() => {
         enterGate.reset()
-      }, [enterGate, queueMutable, queue.length, queue[0]?.id, composerPhase, composerDraft, composerAttachmentCount, editing, busy, moving, drag, submittingFirst])
+      }, [enterGate, queueMutable, queue.length, queue[0]?.id, composerPhase, composerDraft, composerAttachmentCount, busy, moving, drag, submittingFirst])
 
       const displayQueue = useMemo(() => {
         const move = drag ?? optimistic
@@ -1848,7 +1909,7 @@ window.__ModuleLoader__.load({
         return next
       }, [queue, drag, optimistic])
 
-      const requestMove = useCallback(async (itemId, targetIndex) => {
+      const requestMove = useCallback(async (itemId, targetIndex, successText) => {
         const fromIndex = queue.findIndex(row => row.id === itemId)
         if (fromIndex < 0 || fromIndex === targetIndex || targetIndex < 0 || targetIndex >= queue.length) return
         setMoving(itemId)
@@ -1859,7 +1920,7 @@ window.__ModuleLoader__.load({
         }
         try {
           await moveQueueItem(itemId, targetIndex)
-          setAnnouncement(t('queue.moved', { position: targetIndex + 1, total: queue.length }))
+          setAnnouncement(successText ?? t('queue.moved', { position: targetIndex + 1, total: queue.length }))
           optimisticTimer.current = setTimeout(() => {
             optimisticTimer.current = null
             setOptimistic(current => current !== null && current.itemId === itemId && current.targetIndex === targetIndex ? null : current)
@@ -1872,6 +1933,83 @@ window.__ModuleLoader__.load({
           setMoving(current => current === itemId ? null : current)
         }
       }, [moveQueueItem, notify, queue, t])
+
+      // After a queued message has been moved into the composer, its edited submission
+      // arrives at the tail of next-turn. Identify that new row by its request id (or,
+      // as a fallback, by an rpcId that was not in the queue before editing) and move
+      // it back to the slot the edited message originally occupied.
+      useEffect(() => {
+        const slot = pendingQueueEditReturns.get(sessionId)
+        if (slot === undefined) return undefined
+        const candidate = pendingSubmissions.find(submission => (
+          submission.time >= slot.createdAt && !slot.baselinePendingIds.includes(submission.requestId)
+        ))
+        if (candidate !== undefined) {
+          if (slot.requestId === null) {
+            slot.requestId = candidate.requestId
+            slot.placement = candidate.placement
+          }
+          if (slot.requestId === candidate.requestId && candidate.placement !== 'queued') {
+            // Sent as a new turn (idle) or steered into the running turn: there is no next-turn row to move.
+            pendingQueueEditReturns.delete(sessionId)
+            setEditReturnNonce(value => value + 1)
+            return undefined
+          }
+        }
+        let target
+        if (slot.requestId !== null) {
+          target = queue.find(row => queueRowRpcId(row) === slot.requestId)
+          if (target === undefined) {
+            if (!pendingSubmissions.some(submission => submission.requestId === slot.requestId)) {
+              if (slot.missingSince === undefined) {
+                slot.missingSince = Date.now()
+                const timer = setTimeout(() => setEditReturnNonce(value => value + 1), 800)
+                return () => clearTimeout(timer)
+              }
+              if (Date.now() - slot.missingSince > 5000) {
+                pendingQueueEditReturns.delete(sessionId)
+                setEditReturnNonce(value => value + 1)
+              } else {
+                const timer = setTimeout(() => setEditReturnNonce(value => value + 1), 600)
+                return () => clearTimeout(timer)
+              }
+            }
+            return undefined
+          }
+        } else {
+          target = queue.find(row => {
+            const rpcId = queueRowRpcId(row)
+            return rpcId !== null && !slot.baselineRpcIds.includes(rpcId)
+          })
+          if (target === undefined) return undefined
+          slot.requestId = queueRowRpcId(target)
+        }
+        const desiredIndex = Math.max(0, Math.min(queue.length - 1, slot.index))
+        const currentIndex = queue.findIndex(row => row.id === target.id)
+        pendingQueueEditReturns.delete(sessionId)
+        setEditReturnNonce(value => value + 1)
+        const message = t('queue.editReturned', { position: desiredIndex + 1, total: queue.length })
+        if (currentIndex === desiredIndex) setAnnouncement(message)
+        else void requestMove(target.id, desiredIndex, message)
+        return undefined
+      }, [editReturnNonce, pendingSubmissions, queue, requestMove, sessionId, t])
+
+      // If the user clears the composer instead of submitting the restored message, forget the
+      // saved slot so a later unrelated message is not moved into it. `armed` waits until we have
+      // actually seen the restored text or attachments, so the not-yet-updated empty composer on
+      // the render that records the slot cannot count as a cancellation.
+      useEffect(() => {
+        const slot = pendingQueueEditReturns.get(sessionId)
+        if (slot === undefined || slot.requestId !== null) return
+        if (slot.armed !== true) {
+          if (composerDraft !== '' || composerAttachmentCount > 0) slot.armed = true
+          return
+        }
+        if (composerPhase === 'plain' && composerDraft.trim() === '' && composerAttachmentCount === 0) {
+          pendingQueueEditReturns.delete(sessionId)
+          setEditReturnNonce(value => value + 1)
+        }
+      }, [composerAttachmentCount, composerDraft, composerPhase, editReturnNonce, sessionId])
 
       const applyAction = useCallback(async (itemId, action, failure, succeeded) => {
         setBusy(itemId)
@@ -1886,20 +2024,6 @@ window.__ModuleLoader__.load({
         }
       }, [notify, updateQueue])
 
-      const saveEdit = useCallback(async () => {
-        if (editing === null || (editing.text.trim() === '' && editing.hasNonText !== true)) return
-        setBusy(editing.id)
-        try {
-          await editQueueItem(editing.id, editing.text)
-          cancelEdit()
-        } catch (error) {
-          console.warn('dsh-queue-reorder: queue edit failed', error)
-          notify('error', t('queue.editFailed'))
-        } finally {
-          setBusy(current => current === editing.id ? null : current)
-        }
-      }, [cancelEdit, editQueueItem, editing, notify, t])
-
       const moveToComposer = useCallback(async (row) => {
         if (composer === undefined) return
         if (composer.phase !== 'plain' && composer.phase !== 'claimed') {
@@ -1907,6 +2031,7 @@ window.__ModuleLoader__.load({
           return
         }
         setBusy(row.id)
+        const originalIndex = queue.findIndex(candidate => candidate.id === row.id)
         let prepared = null
         let attached = false
         try {
@@ -1919,6 +2044,19 @@ window.__ModuleLoader__.load({
             throw new Error('the composer refused the restored text')
           }
           await updateQueue(row.id, { kind: 'remove' })
+          if (originalIndex >= 0) {
+            pendingQueueEditReturns.set(sessionId, {
+              index: originalIndex,
+              originalId: row.id,
+              baselinePendingIds: pendingSubmissions.map(submission => submission.requestId),
+              baselineRpcIds: queue.map(queueRowRpcId).filter(rpcId => rpcId !== null),
+              requestId: null,
+              placement: null,
+              missingSince: undefined,
+              createdAt: Date.now(),
+            })
+            setEditReturnNonce(value => value + 1)
+          }
           focusComposer()
           setAnnouncement(t('queue.edit.composerDone'))
         } catch (error) {
@@ -1928,7 +2066,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(current => current === row.id ? null : current)
         }
-      }, [addAttachmentsToDraft, appendToDraft, composer, focusComposer, notify, prepareQueueDraft, t, updateQueue])
+      }, [addAttachmentsToDraft, appendToDraft, composer, focusComposer, notify, pendingSubmissions, prepareQueueDraft, queue, sessionId, t, updateQueue])
 
       const steerItem = useCallback(async (itemId) => {
         setBusy(itemId)
@@ -1993,18 +2131,119 @@ window.__ModuleLoader__.load({
         }
       }, [enterGate])
 
-      const commitEdit = useCallback(() => { void saveEdit() }, [saveEdit])
+      const draggingItemId = drag === null ? null : drag.itemId
+      useEffect(() => {
+        if (draggingItemId === null) return undefined
+        const onPointerMove = (event) => {
+          const origin = dragOrigin.current
+          if (origin === null || origin.pointerId !== event.pointerId || origin.itemId !== draggingItemId) return
+          // React may move the dragged row in the DOM when the preview order changes,
+          // which makes Chromium drop pointer capture. Re-acquire it when possible,
+          // and keep handling movement on window so the drag never depends on capture.
+          const button = dragButtonRef.current
+          if (button !== null && typeof button.setPointerCapture === 'function'
+            && typeof button.hasPointerCapture === 'function' && !button.hasPointerCapture(event.pointerId)) {
+            try { button.setPointerCapture(event.pointerId) } catch { /* capture only improves dragging outside the window */ }
+          }
+          const list = listRef.current
+          if (list === null) return
+          const listRect = list.getBoundingClientRect()
+          if (event.clientY < listRect.top + 18) list.scrollTop = Math.max(0, list.scrollTop - 12)
+          else if (event.clientY > listRect.bottom - 18) list.scrollTop += 12
+          const rows = list.querySelectorAll('[data-queue-row]')
+          let targetIndex = 0
+          for (const element of rows) {
+            if (element.getAttribute('data-queue-row') === origin.itemId) continue
+            const rect = element.getBoundingClientRect()
+            if (event.clientY > rect.top + rect.height / 2) targetIndex += 1
+          }
+          targetIndex = Math.max(0, Math.min(rows.length - 1, targetIndex))
+          origin.targetIndex = targetIndex
+          setDrag(current => current === null || current.itemId !== origin.itemId || current.targetIndex === targetIndex
+            ? current
+            : { itemId: origin.itemId, targetIndex })
+        }
+        const finish = (event, cancelled) => {
+          const origin = dragOrigin.current
+          if (origin === null || event.pointerId !== origin.pointerId || origin.itemId !== draggingItemId) return
+          dragOrigin.current = null
+          dragButtonRef.current = null
+          const targetIndex = origin.targetIndex
+          setDrag(null)
+          if (cancelled) return
+          const originalIndex = queue.findIndex(row => row.id === origin.itemId)
+          if (originalIndex >= 0 && originalIndex !== targetIndex) void requestMove(origin.itemId, targetIndex)
+        }
+        const onPointerUp = event => finish(event, false)
+        const onPointerCancel = event => finish(event, true)
+        const onBlur = () => {
+          if (dragOrigin.current === null) return
+          dragOrigin.current = null
+          dragButtonRef.current = null
+          setDrag(null)
+        }
+        window.addEventListener('pointermove', onPointerMove, true)
+        window.addEventListener('pointerup', onPointerUp, true)
+        window.addEventListener('pointercancel', onPointerCancel, true)
+        window.addEventListener('blur', onBlur)
+        return () => {
+          window.removeEventListener('pointermove', onPointerMove, true)
+          window.removeEventListener('pointerup', onPointerUp, true)
+          window.removeEventListener('pointercancel', onPointerCancel, true)
+          window.removeEventListener('blur', onBlur)
+        }
+      }, [draggingItemId, queue, requestMove])
+
+      // FLIP: the moved row jumps to its new slot, while rows that had to shift out of the
+      // way slide there from their previous position. This also covers optimistic keyboard moves.
+      useLayoutEffect(() => {
+        const list = listRef.current
+        if (list === null) return
+        const nodes = list.querySelectorAll('li[data-flip-key]')
+        const next = new Map()
+        const reduceMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        const dragging = drag === null ? null : `row:${drag.itemId}`
+        const active = drag !== null || optimistic !== null
+        for (const node of nodes) {
+          const key = node.getAttribute('data-flip-key')
+          if (key === null) continue
+          const previousAnimation = flipAnimations.current.get(node)
+          if (previousAnimation !== undefined) {
+            try { previousAnimation.cancel() } catch { /* the animation may already have finished */ }
+            flipAnimations.current.delete(node)
+          }
+          const rect = node.getBoundingClientRect()
+          next.set(key, rect.top)
+          if (!active || reduceMotion || key === dragging || typeof node.animate !== 'function') continue
+          const previousTop = flipPrevRects.current.get(key)
+          if (typeof previousTop !== 'number') continue
+          const delta = previousTop - rect.top
+          if (Math.abs(delta) < 0.5) continue
+          const animation = node.animate([
+            { transform: `translateY(${delta}px)` },
+            { transform: 'translateY(0)' },
+          ], { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' })
+          flipAnimations.current.set(node, animation)
+          if (typeof animation.addEventListener === 'function') {
+            animation.addEventListener('finish', () => {
+              if (flipAnimations.current.get(node) === animation) flipAnimations.current.delete(node)
+            })
+          }
+        }
+        flipPrevRects.current = next
+      }, [displayQueue, drag, optimistic])
 
       if (rowCount === 0) return null
 
-      const interactionActive = queueMutable && (editing !== null || busy !== null || moving !== null || drag !== null)
+      const interactionActive = queueMutable && (busy !== null || moving !== null || drag !== null)
       const expanded = !collapsed || interactionActive
       const listVisible = rowCount === 1 || expanded
       const orderingBusy = moving !== null || optimistic !== null
       const showHandles = queueMutable && queue.length > 1
 
       const startPointerDrag = (event, row, index) => {
-        if (event.button !== 0 || busy !== null || orderingBusy || drag !== null || editing !== null) return
+        if (event.button !== 0 || busy !== null || orderingBusy || drag !== null) return
         const button = event.currentTarget
         button.focus({ preventScroll: true })
         try {
@@ -2012,57 +2251,15 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.warn('dsh-queue-reorder: pointer capture unavailable', error)
         }
-        dragOrigin.current = { itemId: row.id, pointerId: event.pointerId }
+        dragOrigin.current = { itemId: row.id, pointerId: event.pointerId, targetIndex: index }
+        dragButtonRef.current = button
         setDrag({ itemId: row.id, targetIndex: index })
         event.preventDefault()
       }
 
-      const movePointerDrag = (event) => {
-        const origin = dragOrigin.current
-        if (origin === null || origin.pointerId !== event.pointerId || drag === null || drag.itemId !== origin.itemId) return
-        const list = listRef.current
-        if (list === null) return
-        const listRect = list.getBoundingClientRect()
-        if (event.clientY < listRect.top + 18) list.scrollTop = Math.max(0, list.scrollTop - 10)
-        else if (event.clientY > listRect.bottom - 18) list.scrollTop += 10
-        const rows = list.querySelectorAll('[data-queue-row]')
-        let targetIndex = 0
-        for (const element of rows) {
-          if (element.getAttribute('data-queue-row') === origin.itemId) continue
-          const rect = element.getBoundingClientRect()
-          if (event.clientY > rect.top + rect.height / 2) targetIndex += 1
-        }
-        targetIndex = Math.max(0, Math.min(rows.length - 1, targetIndex))
-        setDrag(current => current === null || current.itemId !== origin.itemId || current.targetIndex === targetIndex
-          ? current
-          : { itemId: origin.itemId, targetIndex })
-      }
-
-      const finishPointerDrag = (event, cancelled) => {
-        const origin = dragOrigin.current
-        if (origin === null || event.pointerId !== origin.pointerId) return
-        dragOrigin.current = null
-        const targetIndex = drag !== null && drag.itemId === origin.itemId ? drag.targetIndex : -1
-        try {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-        } catch (error) {
-          console.warn('dsh-queue-reorder: pointer release unavailable', error)
-        }
-        setDrag(null)
-        if (cancelled || targetIndex < 0) return
-        const originalIndex = queue.findIndex(row => row.id === origin.itemId)
-        if (originalIndex >= 0 && originalIndex !== targetIndex) void requestMove(origin.itemId, targetIndex)
-      }
-
-      const cancelLostPointer = () => {
-        if (dragOrigin.current === null) return
-        dragOrigin.current = null
-        setDrag(null)
-      }
-
       const handleKeyDown = (event, row, index) => {
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-        if (busy !== null || orderingBusy || drag !== null || editing !== null) return
+        if (busy !== null || orderingBusy || drag !== null) return
         event.preventDefault()
         const targetIndex = index + (event.key === 'ArrowUp' ? -1 : 1)
         if (targetIndex < 0 || targetIndex >= queue.length) return
@@ -2074,8 +2271,8 @@ window.__ModuleLoader__.load({
           const attachment = includeImagePreview ? item.value : item.attachment
           return item.type === 'image'
             ? (includeImagePreview
-              ? h('img', { key: `pending:${index}`, className: css.thumb, src: attachment.previewUrl, alt: t('queue.image') })
-              : h(QueueThumb, { key: `${attachment.attachmentId}:${index}`, attachment, loadImage, label: t('queue.image') }))
+              ? h(QueuePreviewImage, { key: `pending:${index}`, src: attachment.previewUrl, label: t('queue.image'), t })
+              : h(QueueThumb, { key: `${attachment.attachmentId}:${index}`, attachment, loadImage, label: t('queue.image'), t }))
             : h(QueueFile, {
               key: `${attachment.attachmentId}:${attachment.name}:${index}`,
               attachment,
@@ -2092,12 +2289,9 @@ window.__ModuleLoader__.load({
 
       const rows = displayQueue.map((row, displayIndex) => {
         const attachments = queueAttachments(row.content)
-        const text = extractText(row.content)
-        const hasNonText = row.content.some(block => block.type !== 'text')
         const editInComposer = canEditQueueInComposer(row.content)
         const steerHint = running ? undefined : t('queue.steer.unavailable')
-        const isEditing = editing !== null && editing.id === row.id
-        const showHandle = showHandles && !isEditing
+        const showHandle = showHandles
         const isDragging = drag !== null && drag.itemId === row.id
         const className = [css.row, showHandle ? css.rowWithHandle : '', isDragging ? css.rowDragging : ''].filter(Boolean).join(' ')
         return h('li', {
@@ -2105,6 +2299,7 @@ window.__ModuleLoader__.load({
           className,
           'data-queue-row': row.id,
           'data-queue-index': String(displayIndex),
+          'data-flip-key': `row:${row.id}`,
         },
           showHandle && h('button', {
             type: 'button',
@@ -2112,90 +2307,46 @@ window.__ModuleLoader__.load({
             'aria-label': t('queue.dragHandle', { position: displayIndex + 1, total: displayQueue.length }),
             'aria-keyshortcuts': 'ArrowUp ArrowDown',
             title: t('queue.dragHint'),
-            disabled: busy !== null || orderingBusy || editing !== null || (drag !== null && drag.itemId !== row.id),
+            disabled: busy !== null || orderingBusy || (drag !== null && drag.itemId !== row.id),
             onPointerDown: event => startPointerDrag(event, row, displayIndex),
-            onPointerMove: movePointerDrag,
-            onPointerUp: event => finishPointerDrag(event, false),
-            onPointerCancel: event => finishPointerDrag(event, true),
-            onLostPointerCapture: cancelLostPointer,
             onKeyDown: event => handleKeyDown(event, row, displayIndex),
           }, h(GripIcon)),
           rowCount === 1 && h('span', { className: css.lead, 'aria-hidden': true }, h(QueueIcon)),
-          isEditing
-            ? h(React.Fragment, null,
-              attachments.length > 0 ? renderAttachments(attachments, false) : null,
-              h(QueueInlineEditor, {
-                value: editing.text,
-                label: t('queue.edit'),
-                placeholder: hasNonText ? t('queue.edit.attachmentsPlaceholder') : undefined,
-                onChange: changeEdit,
-                onSave: commitEdit,
-                onCancel: cancelEdit,
-              }),
-            )
-            : h(React.Fragment, null,
-              attachments.length > 0 ? renderAttachments(attachments, false) : null,
-              h('span', { className: css.preview }, renderFactorySlot('conversation.user.text', {
-                text: extractText(row.content),
-                facts: QUEUE_TEXT_FACTS,
-                interactive: false,
-                ellipsis: true,
-              })),
-            ),
+          attachments.length > 0 ? renderAttachments(attachments, false) : null,
+          h('span', { className: css.preview }, renderFactorySlot('conversation.user.text', {
+            text: extractText(row.content),
+            facts: QUEUE_TEXT_FACTS,
+            interactive: false,
+            ellipsis: true,
+          })),
           queueMutable && h('div', { className: css.actions },
-            isEditing
-              ? h(React.Fragment, null,
-                h('button', {
-                  key: 'save',
-                  type: 'button',
-                  className: css.action,
-                  'aria-label': t('queue.save'),
-                  title: t('queue.save'),
-                  disabled: busy !== null || moving !== null || (editing.text.trim() === '' && editing.hasNonText !== true),
-                  onClick: () => { void saveEdit() },
-                }, h(CheckIcon)),
-                h('button', {
-                  key: 'cancel',
-                  type: 'button',
-                  className: css.action,
-                  'aria-label': t('queue.cancelEdit'),
-                  title: t('queue.cancelEdit'),
-                  disabled: busy !== null || moving !== null,
-                  onClick: cancelEdit,
-                }, h(CloseIcon)),
-              )
-              : h(React.Fragment, null,
-                h('button', {
-                  key: 'edit',
-                  type: 'button',
-                  className: css.action,
-                  'aria-label': t('queue.edit'),
-                  title: editInComposer ? t('queue.edit.composerHint') : hasNonText ? t('queue.edit.attachmentsHint') : t('queue.edit'),
-                  disabled: busy !== null || moving !== null || drag !== null,
-                  onClick: () => {
-                    if (editInComposer) void moveToComposer(row)
-                    else setEditing({ id: row.id, text, original: text, hasNonText })
-                  },
-                }, h(EditIcon)),
-                h('button', {
-                  key: 'remove',
-                  type: 'button',
-                  className: css.action,
-                  'aria-label': t('queue.remove'),
-                  title: t('queue.remove'),
-                  disabled: busy !== null || moving !== null || drag !== null,
-                  onClick: () => { void applyAction(row.id, { kind: 'remove' }, t('queue.removeFailed')) },
-                }, h(TrashIcon)),
-                h('button', {
-                  key: 'steer',
-                  type: 'button',
-                  className: css.action,
-                  'aria-label': t('queue.steer'),
-                  title: steerHint ?? t('queue.steer'),
-                  disabled: busy !== null || moving !== null || drag !== null || !running,
-                  onClick: () => { void steerItem(row.id) },
-                }, h(SendIcon)),
-              ),
+            h('button', {
+              key: 'edit',
+              type: 'button',
+              className: css.action,
+              'aria-label': t('queue.edit'),
+              title: editInComposer ? t('queue.edit.composerHint') : t('queue.edit.unsupported'),
+              disabled: busy !== null || moving !== null || drag !== null || !editInComposer,
+              onClick: () => { void moveToComposer(row) },
+            }, h(EditIcon)),
+            h('button', {
+              key: 'remove',
+              type: 'button',
+              className: css.action,
+              'aria-label': t('queue.remove'),
+              title: t('queue.remove'),
+              disabled: busy !== null || moving !== null || drag !== null,
+              onClick: () => { void applyAction(row.id, { kind: 'remove' }, t('queue.removeFailed')) },
+            }, h(TrashIcon)),
+            h('button', {
+              key: 'steer',
+              type: 'button',
+              className: css.action,
+              'aria-label': t('queue.steer'),
+              title: steerHint ?? t('queue.steer'),
+              disabled: busy !== null || moving !== null || drag !== null || !running,
+              onClick: () => { void steerItem(row.id) },
+            }, h(SendIcon)),
           ),
         )
       })
@@ -2247,6 +2398,12 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** Esc belongs to an active IME composition until that composition is finished or cancelled. */
+    function shouldCloseMacroOnEscape(event) {
+      if (event === null || typeof event !== 'object' || event.key !== 'Escape') return false
+      return event.isComposing !== true && event.keyCode !== 229
+    }
+
     function MacroManager({ t, useDocumentPortal, listMacros, saveMacro, deleteMacro, sendText, notify }) {
       const [open, setOpen] = useState(false)
       const [items, setItems] = useState([])
@@ -2286,7 +2443,7 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!open) return undefined
         const handleKey = (event) => {
-          if (event.key !== 'Escape') return
+          if (!shouldCloseMacroOnEscape(event)) return
           event.preventDefault()
           event.stopPropagation()
           close()
@@ -3266,6 +3423,11 @@ window.__ModuleLoader__.load({
     const APPROVAL_READONLY_BASH = /^\s*(?:Get-ChildItem|gci|ls|dir|Get-Content|gc|cat|type|Select-String|sls|rg|grep|findstr|Get-Item|gi|Test-Path|Get-Process|gps|Get-Service|Get-Date|Get-Location|pwd|whoami|hostname|Get-Command|where\.exe|where|git\s+(?:status|log|show|diff|rev-parse|branch\s+(?:--show-current|--list)|remote\s+-v)|node\s+--version|npm\s+--version|pnpm\s+--version|python\s+--version|pip\s+(?:list|show)|echo|Write-Output|Write-Host)\b/i
     const APPROVAL_SHELL_OPERATORS = /[;&|><`\n\r]|\$\(/
     const APPROVAL_DANGEROUS_BASH = /(?:^|[\s;&|()])(?:rm|rmdir|del|erase|rd|ri|Remove-Item|Clear-Content|Set-Content|Add-Content|Out-File|Move-Item|Rename-Item|Copy-Item|New-Item|mv|cp|touch|mkdir|ln|format|diskpart|shutdown|Restart-Computer|Stop-Computer|Stop-Process|Stop-Service|Start-Service|Restart-Service|taskkill|kill|chmod|chown|icacls|takeown|setx|winget|choco|tee)(?=$|[\s;&|()])|\bgit\s+(?:reset|clean|checkout|switch|push|rebase|merge|branch\s+-[dD])\b|\bnpm\s+(?:install|i|uninstall|publish)\b|\bpnpm\s+(?:add|install|remove|publish)\b|\bpip\s+install\b|\breg\s+(?:add|delete)\b|\bInvoke-WebRequest\b|\bInvoke-RestMethod\b|\bcurl\b|\bwget\b/i
+    const APPROVAL_READONLY_TOOLS = new Set([
+      'list_agents', 'list_subagent_models', 'get_goal', 'job_list', 'job_output',
+      'list_mcp_resources', 'list_mcp_resource_templates', 'load_workspace_dependencies',
+      'wait_agent', 'schedule_list', 'schedule_view',
+    ])
 
     function approvalString(value) {
       return typeof value === 'string' ? value.trim() : ''
@@ -3301,6 +3463,29 @@ window.__ModuleLoader__.load({
       if (APPROVAL_READONLY_BASH.test(text) && !APPROVAL_SHELL_OPERATORS.test(text)) return 'low'
       if (APPROVAL_DANGEROUS_BASH.test(text)) return 'high'
       return 'medium'
+    }
+
+    function approvalScalarSummary(args) {
+      if (args === null || typeof args !== 'object') return ''
+      const keys = ['file_path', 'path', 'target', 'url', 'query', 'queries', 'pattern', 'name', 'title', 'description', 'question', 'action', 'agent', 'job_id', 'workspaceId', 'id']
+      const parts = []
+      for (const key of keys) {
+        const value = args[key]
+        let text = ''
+        if (typeof value === 'string') text = value.trim().replace(/\s+/g, ' ')
+        else if (Array.isArray(value) && value.length > 0 && value.every(item => typeof item === 'string')) text = value.join('；')
+        if (text === '') continue
+        parts.push(`${key}=${text.slice(0, 100)}${text.length > 100 ? '…' : ''}`)
+        if (parts.length >= 2) break
+      }
+      if (parts.length === 0) {
+        for (const [key, value] of Object.entries(args)) {
+          if (key === 'justification' || key === 'description' || value === null || typeof value === 'object') continue
+          parts.push(`${key}=${String(value).slice(0, 80)}`)
+          if (parts.length >= 2) break
+        }
+      }
+      return parts.join('；')
     }
 
     function approvalModeText(mode, t) {
@@ -3408,13 +3593,195 @@ window.__ModuleLoader__.load({
         const path = approvalString(args.file_path) || approvalString(args.path) || approvalString(args.target) || t('approval.targetUnknown')
         const key = name === 'write' ? 'write' : name === 'edit' ? 'edit' : 'read'
         const risk = key === 'read' ? 'low' : 'medium'
+        const newContent = key === 'read' ? '' : (approvalString(args.content) || approvalString(args.new_string) || approvalString(args.text))
         return {
           risk,
           readonly: key === 'read',
           action: t(`approval.file.${key}`, { path }),
           effect: t(`approval.file.${key}.detail`),
+          preview: newContent === '' ? '' : clipApprovalText(newContent, 4000),
+          previewLabel: newContent === '' ? '' : t('approval.preview.newContent'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'read_image') {
+        const path = approvalString(args.file_path) || approvalString(args.path) || t('approval.targetUnknown')
+        return {
+          risk: 'low',
+          readonly: true,
+          action: t('approval.readImage.action', { path }),
+          effect: t('approval.readImage.effect'),
           preview: '',
           previewLabel: '',
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'run_code') {
+        const code = approvalString(args.code) || (typeof argsRaw === 'string' ? argsRaw : '')
+        return {
+          risk: bashApprovalRisk(code),
+          readonly: false,
+          action: t('approval.code.action'),
+          effect: t('approval.code.effect'),
+          preview: clipApprovalText(code, 4000),
+          previewLabel: t('approval.preview.code'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'web_search' || name === 'search_web') {
+        const queries = Array.isArray(args.queries)
+          ? args.queries.filter(item => typeof item === 'string' && item.trim() !== '')
+          : (approvalString(args.query) === '' ? [] : [approvalString(args.query)])
+        const query = queries.length === 0
+          ? t('approval.targetUnknown')
+          : queries.map(item => clipApprovalText(item.trim(), 200).replace(/\n…$/, '…')).join('；')
+        return {
+          risk: 'low',
+          readonly: true,
+          action: t('approval.webSearch.action', { query }),
+          effect: t('approval.webSearch.effect'),
+          preview: '',
+          previewLabel: '',
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'web_fetch') {
+        const url = clipApprovalText(approvalString(args.url) || t('approval.targetUnknown'), 300).replace(/\n…$/, '…')
+        return {
+          risk: 'medium',
+          readonly: false,
+          action: t('approval.webFetch.action', { url }),
+          effect: t('approval.webFetch.effect'),
+          preview: '',
+          previewLabel: '',
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'glob' || name === 'grep') {
+        const pattern = clipApprovalText(approvalString(args.pattern) || '*', 220).replace(/\n…$/, '…')
+        const path = approvalString(args.path)
+        const where = path === '' ? '' : t('approval.glob.where', { path })
+        return {
+          risk: 'low',
+          readonly: true,
+          action: t(name === 'glob' ? 'approval.glob.action' : 'approval.grep.action', { pattern, where }),
+          effect: t(name === 'glob' ? 'approval.glob.effect' : 'approval.grep.effect'),
+          preview: '',
+          previewLabel: '',
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'skill') {
+        const skillName = approvalString(args.name) || approvalString(args.skill) || t('approval.targetUnknown')
+        return {
+          risk: 'low',
+          readonly: true,
+          action: t('approval.skill.action', { name: skillName }),
+          effect: t('approval.skill.effect'),
+          preview: '',
+          previewLabel: '',
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'todo_write') {
+        const count = Array.isArray(args.todos) ? args.todos.length : 0
+        return {
+          risk: 'low',
+          readonly: true,
+          action: t('approval.todo.action', { count }),
+          effect: t('approval.todo.effect'),
+          preview: clipApprovalText(prettyApprovalArgs(argsRaw), 4000),
+          previewLabel: t('approval.preview.args'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'ask_user_question') {
+        const questions = Array.isArray(args.questions) ? args.questions : []
+        const first = questions[0] !== null && typeof questions[0] === 'object' ? approvalString(questions[0].question) : ''
+        const question = clipApprovalText(first || approvalString(args.question) || t('approval.targetUnknown'), 260).replace(/\n…$/, '…')
+        return {
+          risk: 'low',
+          readonly: true,
+          action: t('approval.question.action', { question }),
+          effect: t('approval.question.effect'),
+          preview: clipApprovalText(prettyApprovalArgs(argsRaw), 4000),
+          previewLabel: t('approval.preview.args'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'subagent' || name === 'subagent_fork') {
+        const description = clipApprovalText(approvalString(args.description) || approvalString(args.name) || t('approval.targetUnknown'), 240).replace(/\n…$/, '…')
+        const task = approvalString(args.prompt)
+        return {
+          risk: 'medium',
+          readonly: false,
+          action: t('approval.subagent.action', { description }),
+          effect: t('approval.subagent.effect'),
+          preview: task === '' ? clipApprovalText(prettyApprovalArgs(argsRaw), 4000) : clipApprovalText(task, 4000),
+          previewLabel: task === '' ? t('approval.preview.args') : t('approval.section.preview'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'send_message') {
+        const agent = approvalString(args.agent) || t('approval.targetUnknown')
+        const message = approvalString(args.message)
+        return {
+          risk: 'low',
+          readonly: false,
+          action: t('approval.sendMessage.action', { agent }),
+          effect: t('approval.sendMessage.effect'),
+          preview: message === '' ? '' : clipApprovalText(message, 4000),
+          previewLabel: message === '' ? '' : t('approval.section.preview'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'schedule_create' || name === 'schedule_edit' || name === 'schedule_update') {
+        const title = clipApprovalText(approvalString(args.title) || approvalString(args.name) || approvalString(args.id) || t('approval.targetUnknown'), 240).replace(/\n…$/, '…')
+        return {
+          risk: 'medium',
+          readonly: false,
+          action: t('approval.schedule.action', { title }),
+          effect: t('approval.schedule.effect'),
+          preview: clipApprovalText(prettyApprovalArgs(argsRaw), 4000),
+          previewLabel: t('approval.preview.args'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'create_goal' || name === 'update_goal' || name === 'get_goal') {
+        return {
+          risk: 'low',
+          readonly: name === 'get_goal',
+          action: t('approval.goal.action'),
+          effect: t('approval.goal.effect'),
+          preview: clipApprovalText(prettyApprovalArgs(argsRaw), 4000),
+          previewLabel: t('approval.preview.args'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name === 'cua') {
+        const code = approvalString(args.code)
+        return {
+          risk: 'medium',
+          readonly: false,
+          action: t('approval.cua.action'),
+          effect: t('approval.cua.effect'),
+          preview: clipApprovalText(code === '' ? prettyApprovalArgs(argsRaw) : code, 4000),
+          previewLabel: code === '' ? t('approval.preview.args') : t('approval.preview.code'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
+      if (name.startsWith('mcp__')) {
+        const rest = name.slice(5)
+        const separator = rest.indexOf('__')
+        const server = separator > 0 ? rest.slice(0, separator) : rest
+        const tool = separator > 0 ? rest.slice(separator + 2) : 'tool'
+        return {
+          risk: 'medium',
+          readonly: false,
+          action: t('approval.mcp.action', { server, tool }),
+          effect: t('approval.mcp.effect', { server }),
+          preview: clipApprovalText(prettyApprovalArgs(argsRaw), 4000),
+          previewLabel: t('approval.preview.args'),
           why: why === '' ? '' : t('approval.why', { reason: why }),
         }
       }
@@ -3442,11 +3809,23 @@ window.__ModuleLoader__.load({
           why: why === '' ? '' : t('approval.why', { reason: why }),
         }
       }
+      const summary = approvalScalarSummary(args)
+      if (APPROVAL_READONLY_TOOLS.has(name)) {
+        return {
+          risk: 'low',
+          readonly: true,
+          action: t('approval.tool.generic', { tool: name }) + (summary === '' ? '' : t('approval.args.summary', { summary })),
+          effect: t('approval.tool.readonlyDetail'),
+          preview: clipApprovalText(prettyApprovalArgs(argsRaw), 4000),
+          previewLabel: t('approval.preview.args'),
+          why: why === '' ? '' : t('approval.why', { reason: why }),
+        }
+      }
       const pretty = prettyApprovalArgs(argsRaw)
       return {
         risk: 'unknown',
         readonly: false,
-        action: t('approval.tool.generic', { tool: name || 'tool' }),
+        action: t('approval.tool.generic', { tool: name || 'tool' }) + (summary === '' ? '' : t('approval.args.summary', { summary })),
         effect: t('approval.tool.genericDetail'),
         preview: clipApprovalText(pretty, 4000),
         previewLabel: t('approval.preview.args'),
@@ -3454,10 +3833,25 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function findApprovalSubCall(block, callId, depth = 0) {
+      if (block === null || typeof block !== 'object' || depth > 32) return undefined
+      if (!Array.isArray(block.subCalls)) return undefined
+      for (const child of block.subCalls) {
+        if (child === null || typeof child !== 'object') continue
+        if (child.callId === callId) return child
+        const nested = findApprovalSubCall(child, callId, depth + 1)
+        if (nested !== undefined) return nested
+      }
+      return undefined
+    }
+
     function approvalCallRoot(snapshot, callId) {
       for (const node of snapshot.nodes.values()) {
         const root = node.kind === 'tool-call' ? node.data.root : undefined
-        if (root !== undefined && root.callId === callId && !('kind' in root) && root.phase === 'start') return root
+        if (root === undefined) continue
+        if (root.callId === callId && !('kind' in root) && root.phase === 'start') return root
+        const sub = findApprovalSubCall(root, callId)
+        if (sub !== undefined) return sub
       }
       return undefined
     }
@@ -3815,8 +4209,14 @@ window.__ModuleLoader__.load({
     }
 
     function ApprovalReviewDetail({ callId, sessionId, useChat, t, loadApprovalAnalysis }) {
-      const toolName = useChat(snapshot => approvalCallRoot(snapshot, callId)?.name)
-      const argsRaw = useChat(snapshot => approvalCallRoot(snapshot, callId)?.argsRaw)
+      const toolName = useChat(snapshot => {
+        const call = approvalCallRoot(snapshot, callId)
+        return call?.name ?? call?.call?.name
+      })
+      const argsRaw = useChat(snapshot => {
+        const call = approvalCallRoot(snapshot, callId)
+        return call?.argsRaw ?? call?.call?.argsRaw
+      })
       const [analysis, setAnalysis] = useState(null)
       const [analysisLoading, setAnalysisLoading] = useState(false)
       const analysisLoaderRef = useRef(loadApprovalAnalysis)
@@ -4139,6 +4539,7 @@ window.__ModuleLoader__.load({
             const conversation = actx.get('conversation')
             if (conversation === undefined) throw new Error('queue-reorder: conversation service unavailable')
             return {
+              sessionId,
               updateQueue: (itemId, action) => conversation.updateQueue(itemId, action),
               notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
               loadImage: attachment => ctx.uiConversation.imageUrl(sessionId, attachment),
@@ -4166,6 +4567,9 @@ window.__ModuleLoader__.load({
                   }
                 }
                 const uploadImages = binding.session.getSnapshot().subagent === null
+                if (files.length === 0) {
+                  return { text: extractText(content), ids: [], release: () => {} }
+                }
                 const drafts = conversation.createDrafts(sessionId, files, uploadImages)
                 return {
                   text: extractText(content),
@@ -4261,7 +4665,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, approvalCallRoot },
     }
   },
 })

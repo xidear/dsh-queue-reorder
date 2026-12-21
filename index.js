@@ -1434,6 +1434,19 @@ export function approvalActionLabel(toolName, args = {}) {
   if (name === 'apply_patch') return { zh: '应用文件补丁', en: 'apply a file patch', readonly: false, autoAllowable: false }
   if (name === 'read' || name === 'read_file') return { zh: '读取文件', en: 'read a file', readonly: true, autoAllowable: false }
   if (name === 'read_image') return { zh: '读取图片', en: 'read an image', readonly: true, autoAllowable: false }
+  if (name === 'web_search' || name === 'search_web') return { zh: '联网搜索', en: 'search the web', readonly: true, autoAllowable: false }
+  if (name === 'web_fetch') return { zh: '读取网页', en: 'read a web page', readonly: false, autoAllowable: false }
+  if (name === 'glob') return { zh: '查找文件', en: 'find files', readonly: true, autoAllowable: false }
+  if (name === 'grep') return { zh: '搜索文件内容', en: 'search file contents', readonly: true, autoAllowable: false }
+  if (name === 'skill') return { zh: '加载技能说明', en: 'load skill instructions', readonly: true, autoAllowable: false }
+  if (name === 'todo_write') return { zh: '更新任务清单', en: 'update the task list', readonly: true, autoAllowable: false }
+  if (name === 'ask_user_question') return { zh: '向你提问', en: 'ask you a question', readonly: true, autoAllowable: false }
+  if (name === 'subagent' || name === 'subagent_fork') return { zh: '启动子代理', en: 'start a subagent', readonly: false, autoAllowable: false }
+  if (name === 'send_message') return { zh: '给子代理发消息', en: 'message a subagent', readonly: false, autoAllowable: false }
+  if (name === 'schedule_create' || name === 'schedule_edit' || name === 'schedule_update') return { zh: '修改定时任务', en: 'change a scheduled task', readonly: false, autoAllowable: false }
+  if (name === 'create_goal' || name === 'update_goal' || name === 'get_goal') return { zh: name === 'get_goal' ? '查看会话目标' : '更新会话目标', en: name === 'get_goal' ? 'read the session goal' : 'update the session goal', readonly: name === 'get_goal', autoAllowable: false }
+  if (name === 'cua') return { zh: '操作桌面应用', en: 'operate desktop apps', readonly: false, autoAllowable: false }
+  if (name.startsWith('mcp__')) return { zh: `调用 MCP 工具 ${name.slice(5)}`, en: `call MCP tool ${name.slice(5)}`, readonly: false, autoAllowable: false }
   return { zh: `调用工具 ${name}`, en: `run ${name}`, readonly: false, autoAllowable: false }
 }
 
@@ -1462,6 +1475,13 @@ export function findApprovalToolCall(request) {
       const event = events[index]
       if (event?.type === 'tool/call' && event.data?.callId === callId) {
         return { name: event.data.name, argsRaw: event.data.arguments }
+      }
+      if ((event?.type === 'tool/ptc-dispatch-start' || event?.type === 'tool/ptc-dispatch') && event.data?.subCallId === callId) {
+        const rawArgs = event.data.arguments
+        return {
+          name: event.data.name,
+          argsRaw: typeof rawArgs === 'string' ? rawArgs : JSON.stringify(rawArgs ?? {}),
+        }
       }
     }
   } catch {

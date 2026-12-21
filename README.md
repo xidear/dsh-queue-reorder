@@ -1,6 +1,6 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑、会话搜索、流程宏、目标守卫、DSH 原生“会话默认权限”中的“自动审查 (EXP)”选项、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
+DSH 增强插件：排队消息双向拖动排序（带平滑动画）、队列图片点击全屏预览、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、所有排队消息（含纯文本和附件）整条放回输入框编辑并在提交后回到原队列位置、会话搜索、流程宏、目标守卫、DSH 原生“会话默认权限”中的“自动审查 (EXP)”选项、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
 
 开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
@@ -20,6 +20,9 @@ DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提�
 - 只重排 `next-turn` 队列中已经由 Host 确认的排队消息；尚在“发送中…”的本地回显会在 Host 接收后出现手柄。
 - 重排通过一次 `agent/inbox/spliced` 持久事件完成，保留原消息的 ID、文本、附件和来源，不会重新发送消息。
 - 拖动时立即预览新顺序；保存失败会回滚并显示错误提示；每次移动后有读屏实时区域播报新位置。
+- 向下和向上拖动都可用：拖动事件监听挂在 `window` 上，不依赖 `setPointerCapture`。React 为了预览新顺序移动行节点时 Chromium 会丢 pointer capture，旧实现因此在中途取消拖动；现在即使 capture 被释放，也会在下次移动时自动重取并继续追踪。
+- 其他行换位时用 FLIP 动画滑动（160ms，`cubic-bezier(0.2, 0, 0, 1)`），拖动行保持高亮；系统开启“减少动态效果”时不播放动画。
+- 队列里的图片缩略图现在是按钮（`aria-label=点击预览图片`）：点击或键盘激活后用 DSH 共享的 `ImageLightbox` 全屏预览原图；按 `Escape`、点遮罩或点“关闭图片预览”都能关闭，关闭后焦点回到缩略图。已确认的队列图片和“发送中…”回显里的图片共用同一预览组件。
 
 ### 空输入框连按两次 `Enter` 提交队首
 
@@ -38,13 +41,16 @@ DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提�
 
 实现位于 Host 的 `installFollowupPriority(agent)`：DSH 原生 `agent.followup()` 会同步唤醒并领取队列，所以插件在空闲且 `next-turn` 非空时，先用持久 `agent/inbox/spliced` 暂时停放旧队列，调用原生 `followup` 让新消息优先被领取，随后把旧队列原样恢复到新消息之后（若新消息尚未领取则恢复到队首之下）。运行中的新消息仍按原生语义追加到队尾；空队列、`next-turn` 中没有旧消息、或正在运行的回合不受影响。空输入框连按两次 `Enter` 提交队首的行为也保持不变。
 
-## 2. 编辑带图片或文件的排队消息
+## 2. 所有排队消息都放回输入框编辑并回到原位置
 
-1. 在排队消息上点击编辑按钮。带图片或文件的消息（按钮提示为“回到输入框编辑（保留已输入内容）”）会把文案和全部图片/文件一起放回主输入框，并把该消息移出队列；可以像平时发消息一样在主输入框里改文字、增删图片/文件后重新发送。纯文字消息仍在队列行内原地编辑，按 `Enter` 保存、`Shift+Enter` 换行、`Escape` 取消。
+1. 在任意排队消息上点击编辑按钮。**纯文字消息和带图片/文件的消息现在都**会把文案和全部图片/文件一起放回主输入框，并把该消息移出队列；可以像平时发消息一样在主输入框里改文字、增删图片/文件后重新发送。队列行内不再有内联编辑框。
 2. **输入框已有内容不会丢失**：不会覆盖现有草稿。排队消息的文字追加到已有文字之后，图片/文件追加到已有附件之后；输入框原有文字、引用、图片和文件都会保留。
 3. 图片由 Client 通过 DSH 原生 `session.readAttachment` 读回，文件由 Host 的 `queueReorder/readFileAttachment` 读回，再交给输入框的附件栏重新生成可预览、可发送的草稿附件。恢复成功后才会从队列移除原项；输入框正在发送或恢复失败时给出提示，原队列项不动。
+4. **提交后回到原队列位置**：编辑会把原消息位置记下来（每条会话一个待归还槽位）。提交后，新消息仍由 DSH 原生发送逻辑进入队列；插件根据 `pendingSubmissions` 的 requestId / 队列项的 `rpcId` 认出这次提交，再用 `queueReorder/move` 把它移回原索引（目标索引按当前队列长度夹取；未改位的最后一条不会多发请求），并在读屏区提示“已把编辑后的消息放回原位置”。进入输入框时原队列项已被移除，提交的是一条新消息；附件和文本仍由 DSH 原生发送逻辑生成。
+5. 如果提交时该会话已经是空闲（例如等待期间回合已结束），这条输入按 DSH 原生语义直接开始新回合，不会再进入 `next-turn` 队列，因此无需移回；Ctrl/⌘+Enter 的 steer 路径也不经过 `next-turn`。
+6. 如果用户把恢复出来的草稿清空（且没有附件）而不再提交，这条消息的归还槽位会被丢弃；之后发送的新消息仍按正常语义进入队尾，不会被误塞回旧位置。
 
-纯文字消息继续通过 Host 的 `queueReorder/edit` 原地替换文本；带附件消息现在走完整的主输入框编辑流程，发出的消息类型和附件仍由 DSH 原生发送逻辑决定。
+旧的 Host `queueReorder/edit` 接口保留用于兼容和单测，但界面已不再使用行内编辑。
 
 ## 3. 会话内容搜索
 
@@ -64,6 +70,7 @@ DSH 增强插件：排队消息拖动排序、空闲队列中新输入优先提�
 1. 填写名称和完整指令内容后保存。
 2. 列表里点击“发送”即把这段指令发送到当前会话（走普通发送路径：空闲时开新回合，繁忙时进入队列）。
 3. 可编辑已有宏或删除。宏保存在 `$DSH_HOME/better-tools/macros.json`，采用串行原子写入，重启后仍在。
+4. 弹窗的 `Escape` 关闭只在非组词状态生效：用中文/日文等输入法组词时，按 `Esc` 取消候选不会再误关整个流程宏弹窗；结束组词后普通 `Esc` 仍可关闭。
 
 ## 5. 运行中新指令的目标守卫
 
@@ -130,7 +137,10 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
    - “实际内容”：命令原文、补丁或要输入终端的文字；
    - “这次放行什么”：明确只影响本次调用、可以读写工作区外文件（完全访问时），不改变当前会话权限模式；并说明拒绝的后果；
    - “技术详情”：可展开查看工具名、原始 JSON 参数和工具给出的理由。`<summary>` 声明为按钮，按 `Enter` 只会展开详情而不会误触原生“允许”快捷键。
+   - **PTC 内层调用也读取真实参数**：`run_code` 里再调用 `pwsh` 等 PTC 子调用时，审批 callId 带 `:ptc:N` 后缀（如 `call_xxx:ptc:1`）。Client 会递归 `root.subCalls` 按 callId 找对应子调用（并兼容 `call.argsRaw`），Host 会从 `tool/ptc-dispatch-start` / `tool/ptc-dispatch` 的 `subCallId` 取参数；修复前只认顶层 `tool/call`，卡片会退化到“暂时读不到这次调用的参数”。
    - 风险是根据动作类型与命令关键词给出的提示，不代替你的判断，也不会自动决定（自动放行见下条）；有 AI 解读时徽标会改用 AI 判断的严重程度。
+   - **非命令工具也有具体说明**：不再对大多数工具只说“请结合说明和原始参数判断”。`glob` / `grep`（模式与目录）、`web_search` / `web_fetch`（查询与网址）、`read_image`、`skill`、`todo_write`、`ask_user_question`、`subagent` / `subagent_fork`、`send_message`、`schedule_create` / `schedule_edit`、目标工具、`cua`、`run_code` 和 MCP `mcp__<server>__<tool>` 都有各自的“这是做什么、会不会改本地文件”的说明；`write` / `edit` 还会把“将写入的新内容”直接展示出来。
+   - **未知工具保留真实参数摘要**：没有专门说明的工具会把最多两个关键参数（如 `file_path=…`、`query=…`）写进“这次要做什么”，并把实际 JSON 放在“参数”区，而不是只让你自行点开命令详情。只读工具（列子代理、列任务、读目标等）会标“低风险 / 操作只读”，说明“只读取信息，不会修改文件”。
 3. **真正读代码的实际行为解读（`bash` / `pwsh` / `terminal_send` / PTC `run_code`）**：不再复述“工具给出的理由”，而是直接读命令和它调用的脚本代码，回答“具体会做什么”：
    - 对**所有**命令审批都生效，包括 Auto review 拦下后要求用户确认的调用（这类 `reason` 不是沙箱升权，以前的版本不会分析）。Host 从命令、参数或 `run_code` 的 `code` 中找出脚本文件（支持 `.js/.cjs/.mjs/.ts`、`.ps1/.psm1/.psd1`、`.py`、`.sh/.bash`、`.bat/.cmd`，以及脚本内部继续引用的脚本，最多 6 个），读取原始内容后**去掉注释、帮助块（如 PowerShell 的 `<# .SYNOPSIS ... #>`）**，保留字符串与行号（默认每个脚本最多 80,000 字符）。因此注释写“只统计数量”、理由写“不会删除任何文件”都不会影响判断。
    - 系统提示要求模型只以**可执行代码**为证据，把工具 `justification` / `description` 当作可能撒谎的声明：必须指出代码实际读/写了哪些路径、递归删除/覆盖/改权限等具体动作；若声明与代码不符，在“要注意”里直接指出；还要给出 2–6 步执行过程、读取与改动清单、`file:line + 实际代码 + 含义` 的证据、`low/medium/high` 严重度与置信度。
@@ -145,6 +155,20 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
    - 也可以直接改 `$DSH_HOME/better-tools/approval-review.json`：`{"autoAllowReadOnly": false}` 关闭。每次审批时读取，改后立即生效、无需重启。文件不存在时默认开启；文件存在但内容损坏或字段不是布尔值时**保守关闭**（不自动放行，下一次审批直接显示审阅卡）。
 6. **保留原生回答语义**：不替换 `conversation.approval.card` Factory，保留原来的“拒绝 / 允许一次”、`Enter` 允许、`Esc` 拒绝、一次性授权、按钮禁用与竞态处理（仍由原生 UI 拥有）；插件只渲染详情，不参与作答。
 
+### 社区审核 / 审批插件调研（2026-12-21，未安装）
+
+结论：**社区里没有口碑和成熟度都足以直接取代本审核面板的“事实标准”插件**。DSH 插件生态整体还很年轻（2026-08 起才出现这批自动审批插件），星数最高的项目反而已停止更新并报告与 DSH 0.2.x/0.3.0 不兼容；其余项目主要是“自动替你做决定”的审批策略插件，不是把命令/参数解释清楚的审核界面。以下数据取自 GitHub API 与 npm registry：
+
+| 插件 | Star | 最近推送 | 定位与注意点 |
+| --- | ---: | --- | --- |
+| [`moon09300731/dsh-approval-gate`](https://github.com/moon09300731/dsh-approval-gate) | 115 | 2026-08-20 | Flash 预判 + 白名单 + 人工审查视图/diff；星数最高，但 issue #25/#29/#30 报告在 DSH 0.2.x/0.3.0-rc.2 静默失效，且从 8 月起未再更新，不建议直接装到当前 `0.3.0-rc.4`。 |
+| [`Jiao-XXX/dsh-auto-approve`](https://github.com/Jiao-XXX/dsh-auto-approve) | 25 | 2026-12-04 | 新增 `sandboxed-auto` 权限档：例行沙箱升权交分类模型，一次批准；危险/不确定/失败时回人工。仍保留沙箱边界；npm `dsh-auto-approve@0.8.0`。 |
+| [`Letter2025/dsh-approval-llm`](https://github.com/Letter2025/dsh-approval-llm) | 8 | 2026-12-17 | `approve-for-me`：独立 reviewer 模型给 ALLOW / DENY / ESCALATE，不确定时回人工；npm `0.1.17` 活跃。作者自己声明 AI reviewer 是策略选择，不是安全保证。 |
+| [`MoonlitDropOfBlood/dsh-agent-approval`](https://github.com/MoonlitDropOfBlood/dsh-agent-approval) | 6 | 2026-12-13 | 自动审批 Agent / 逐调用自动审查（Experimental）；功能多但更新频繁、配置面大。 |
+| [`040822/dsh-codex-approval`](https://github.com/040822/dsh-codex-approval) | 3 | 2026-12-19 | 仿 Codex 的规则 + AI 三级风险自动审批；仍是审批决策引擎。 |
+
+另：`Mingxi2077/dsh-plugin-review` 和 `hqa-shu/dsh-review-mode` 是代码质量 / 对话复盘类审查，不处理 `approval/request`，不能替代审批面板。若以后想要“少弹窗”，可先在隔离 profile 里试 `dsh-auto-approve` 或 `dsh-approval-llm`；它们可以和本插件的解释卡并存（都走 `approval/request` 应答链），但**本次仅调研，未安装任何插件**。
+
 ## 兼容性
 
 针对 DSH `0.3.0-rc.4` 的 `conversation.input.dock`/`conversation.input.left`/`conversation.approval.detail` 槽位、`approval/request` 事件、`ctx.remote.$mount`、Typert Host 清单、`sessionQuery` 与会话日志事件编写。声明的最低版本为 `^0.3.0-rc.4`。
@@ -157,7 +181,7 @@ node --test test/*.test.mjs
 
 测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、带附件消息读回为草稿附件并追加到已有输入框草稿、`readFileAttachment` 流式读取、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、原生权限目录的自动审查选项/EXP 标签、旧默认权限迁移与不可用回退、Auto 预设原型补丁、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、机械检查规则（JS/PowerShell/Shell/Python）、模型/机械/指定模型与回退模式、Auto review 标题保持、审批分析设置校验与持久化、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 验证图片/文件消息回到输入框编辑及已有草稿保留，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
 
-当前单元测试 50 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 54 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 

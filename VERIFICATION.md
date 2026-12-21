@@ -1,6 +1,44 @@
 # 验证记录
 
-最新（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑（不覆盖现有草稿），修复空闲旧队列下输入并提交新消息却先发送旧队首的问题，以及审批增强（人话标题、结构化审阅卡、AI 读代码解读、只读插件列表自动放行）。`node test/plugin.test.mjs` **50 / 50 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了图片/文件排队消息的输入框编辑、正常输入提交（Stop 后空闲与完整重启后两种场景）、连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡和自动放行（见下文）。下面的 24 / 24、32 / 32、38 / 38、40 / 40 为各阶段历史记录。
+## 1.4.0 追加：PTC 内层调用的审批详情不再空白
+
+- 用户反馈：审批卡只显示“暂时读不到这次调用的参数；请以卡片上方的说明为准。”，没有命令等关键信息。
+- 真实日志定位（会话 `session-d1428d4c-6746-4bb3-80be-f86430dfcc8c`）：`approval/asked`（seq 603）的 `callId` 是 `call_095...:ptc:1`、`toolName=pwsh`，而顶层 `tool/call` 的 callId 是 `call_095...`（`run_code`）。真正的 `pwsh` 参数在 `tool/ptc-dispatch-start` / `tool/ptc-dispatch` 事件的 `data.subCallId`、`data.name`、`data.arguments`（对象）中。
+- 根因：Client 的 `approvalCallRoot` 只比较顶层 `node.data.root.callId`，不进入 `root.subCalls`；Host 的 `findApprovalToolCall` 只查 `tool/call`，不查 `tool/ptc-dispatch-start`。两处都拿不到参数，`approvalArgsObject` 返回 null → 显示 `approval.unavailable`。
+- 修复：Client 新增递归 `findApprovalSubCall`，按 callId 在 `subCalls` 中找子调用，并兼容 `call.argsRaw`（tool-result 形态）；Host 的 `findApprovalToolCall` 识别 `tool/ptc-dispatch-start` / `tool/ptc-dispatch`，把对象 `arguments` 转为 JSON 字符串作为 `argsRaw`。
+- 单测：新增两条（嵌套 PTC callId 的 Client 查找；Host 解析 dispatch 参数并传给 analyzer），`node test/plugin.test.mjs` **54 / 54 通过**，`node --check client.js` / `index.js` 通过。
+- 流程：该修复先在临时目录隔离副本中完成并通过 54 项单测，随后按用户“没有更好插件则更新我们的审批面板”的指示合入工作区；未执行 `plugin_manager` 安装/更新/重启。
+
+## 1.4.0（2026-12-21）双向拖动与动画、全量输入框编辑并回到原位、审核卡说明
+
+- 环境：隔离 `DSH_HOME=.testhome-headsubmit/.dsh`、profile `headsubmit`、端口 `60361`，DSH `0.3.0-rc.4`；用 Playwright MCP 驱动的真实浏览器（真实 `page.mouse` 事件、1280 宽窗口）操作。只重启了隔离测试 Host（多次；最终 pid 30888，验证后已停止）；**没有在正在使用的 Desktop 上调用 `plugin_manager` 做安装/更新/启用/重启，也没有改它的 profile 或重启它**；只改了工作区源码并在隔离实例验证。
+- 单测：`node test/plugin.test.mjs` **51 / 51 通过**。新增 `describeApprovalCall` 的非命令工具说明覆盖（glob/web_search/run_code/write/todo_write/mcp/未知工具参数摘要），并将 `canEditQueueInComposer` 的预期改为纯文本也为 true、空数组为 false。
+- 拖动复现（修前）：运行中排队 `[队列 A, 队列 B, 队列 C]`，用真实鼠标从第一行手柄向下拖到第三行，页面顺序始终未变，`lostpointercapture` 在第一次预览换位时触发（React 把被拖动行的 DOM 节点后移，Chromium 因此释放 pointer capture，旧代码在 `onLostPointerCapture` 里直接取消拖动）；同一状态下向上拖第三行到第一行可以成功 `[C, A, B]`，与用户描述一致。
+- 拖动修复（修后）：pointermove/pointerup/pointercancel 改在 `window` 上监听并持续用最新 `dragOrigin`；事件里若发现 capture 已丢失则重新 `setPointerCapture`。实测向下拖第一行到队尾：`[A, B, C] → [B, A, C] → [B, C, A]`，松开后保持 `[B, C, A]`，读屏区为“已移动到第 3 条，共 3 条”；随后向上拖最后一行回顶部又得到 `[A, B, C]`，读屏区为“已移动到第 1 条，共 3 条”。事件日志中 `lostpointercapture → gotpointercapture` 交替出现仍能继续拖动。
+- 动画：换位时调用 WAAPI FLIP，其余行 160ms / `cubic-bezier(0.2, 0, 0, 1)` 从旧位置平移回来（实测日志 2 条 `translateY(36px) → translateY(0)`）；连帧采样到 `-29.73px → -6.57px → -1.05px → -0.05px → none`，不是瞬移。`prefers-reduced-motion: reduce` 时跳过动画。
+- 纯文本编辑（修后）：在 `[A, B, C]` 中点击第 2 条编辑——队列变为 `[A, C]`、输入框变为“队列 B”、无内联编辑器（`.dsh-queue-reorder-editor` 计数 0）、焦点进入输入框；追加“（已修改）”并回车后队列为 `[A, B（已修改）, C]`（不是队尾），读屏区“已把编辑后的消息放回原位置：第 2 条，共 3 条”。编辑第 1 条同样回到索引 0（`[A（已修改）, B（已修改）, C]`）；编辑第 3 条同时保留已有草稿“保留草稿”，得到“保留草稿 队列 C（已修改）”仍在第 3 条。
+- 带图片消息编辑（修后）：队列 `[前排一, 图片原文(1 张图), 后排三]`，先留草稿“草稿字”，点第 2 条编辑后队列 `[前排一, 后排三]`、输入框为“草稿字图片原文”且有 1 张图；追加“（已修改）”回车后队列 `[前排一, 草稿字 图片原文（已修改）(1 张图), 后排三]`，读屏区“已把编辑后的消息放回原位置：第 2 条，共 3 条”。说明位置归还对附件消息同样生效。
+- 归还槽位取消（最终回归）：点编辑第 1 条后，输入框恢复文案；用户 `Ctrl+A` 清空并改为发送无关的“另一条”时，这条新消息留在队尾 `[队列 C（最终）, 队列 A, 另一条]`，没有被塞进旧槽位。实现上只有观察到恢复的草稿内容后才把槽位置为 armed，清空且 phase=plain 时丢弃槽位；这修正了初版仅按时间判断、清空后仍残留槽位的回归。最终代码重载页面后又验证了正常编辑（中间项）仍回到第 2 条；拖动的向下换位与 FLIP 日志也再次确认。之后只补了一条 `originalIndex >= 0` 的防御判断（未改变实测路径），并重新通过语法检查和 51 项单测。
+- 审核卡（修后）：隔离会话切到“工作区内修改”，让模型对 `artifacts/review-write-demo.txt` 调用 `write` 并申请 `danger-full-access`。审批卡标题“允许这次「写入文件」使用完全访问权限？”，动作为“写入文件：D:/works/make-my-dsh-better/artifacts/review-write-demo.txt”，效果“会写入或覆盖这个文件的内容。”，并新增“将写入的新内容”预览“review panel demo line”；点“允许一次”后正常完成（`WRITE_OK`）。非命令工具的分支由上面的 51 项单测覆盖（本轮无法在隔离 profile 中稳定触发所有工具类型的真实审批）。
+- 证据：截图 `artifacts/drag-flip-before.png`、`artifacts/drag-flip-after.png`、`artifacts/drag-flip-up-after.png`、`artifacts/edit-plain-composer.png`、`artifacts/edit-plain-returned.png`、`artifacts/edit-plain-first-returned.png`、`artifacts/edit-plain-draft-returned.png`、`artifacts/edit-image-composer.png`、`artifacts/edit-image-returned.png`、`artifacts/approval-write-new.png`；结构化记录在 `artifacts/1.4.0-ui-verification.json`。
+- 范围说明：以上只在代码仓库和隔离实例验证；Desktop 中正使用的 `dsh-queue-reorder` 仍是旧代码，需要用户自行重启/更新后才会加载本轮改动。
+
+## 1.4.0 追加：队列图片点击预览
+
+- 环境：同上隔离 profile `headsubmit` / 端口 60361 / DSH `0.3.0-rc.4` / Playwright MCP 1280×900。
+- 实现：Client 通过共享基线模块 `@deepseek-ai/dsh-client-ui-primitives/client` 的 `ImageLightbox` 渲染预览（未添加外部依赖，也不需要 `dsh.client.external`）；`QueueThumb` 在图片 URL 解析成功后渲染 `QueuePreviewImage`，`renderAttachments(..., true)` 的“发送中…”回显图片也走同一组件。缩略图按钮 `aria-label`/`title` 为“点击预览图片”、`aria-haspopup=dialog`；lightbox 的 dialog/close 文案来自新增 `queue.image.open/dialog/close`。
+- 隔离实测：新建运行中回合，上传 1280×720 的 `queue-reorder.png` 并排队“图片预览测试”，再排队“第二条”；展开后图片按钮 1 个（图片自然尺寸 1280×720、blob URL）。点击后出现 `role=dialog`、`aria-modal=true`、`aria-label=图片预览`：dialog 矩形 0,0,1280×900，图像矩形 1200×675、`object-fit=contain`、naturalWidth 1280；关闭按钮获得焦点。按 `Escape` 后 dialog 数 0，焦点回到“点击预览图片”按钮；再打开后点遮罩关闭、再打开点关闭按钮关闭，dialog 数均为 0。
+- 证据：`artifacts/queue-image-before-preview.png`、`artifacts/queue-image-preview-open.png`；结构化记录在 `artifacts/1.4.0-ui-verification.json` 的 `queueImagePreview`。
+- 回归：`node --check client.js` 通过；`node test/plugin.test.mjs` **51 / 51 通过**（factory mock 增加 primitives 模块的返回桩）。本轮仍只在隔离 60361 实例验证，未在正在使用的 Desktop 上调用 `plugin_manager` 更新、启用或重启。
+
+### 1.4.0 追加：流程宏输入法 Esc 不再闪退
+
+- 复现（修前）：隔离 60361 实例中打开“流程宏”弹窗，在名称输入框用 CDP `Input.imeSetComposition` 模拟组词 `ce shi`，此时窗口 keydown 事件为 `{key:'Escape', isComposing:true, keyCode:27}`；按 Esc 取消候选后弹窗被全局 Escape 监听关闭（`dialogs: 0`）。
+- 修复：新增 `shouldCloseMacroOnEscape(event)`，仅当 `event.key === 'Escape'` 且 `event.isComposing !== true`、`event.keyCode !== 229` 时关闭弹窗；输入法组词期间的 Esc 交还浏览器取消组词。
+- 隔离实测（修后）：组词中按 Esc，弹窗仍为 1 个、值仍为 `ce shi`、焦点留在 INPUT；随后用 `Input.insertText` 提交为 `测试`，普通 Esc 的 keydown 为 `isComposing:false` 时弹窗正常关闭（`dialogs: 0`）。
+- 单测：`node test/plugin.test.mjs` **52 / 52 通过**（新增输入法 Esc 守卫测试）；`node --check client.js` 通过。本次仍只重启隔离 60361 Host 测试，未在正在使用的 Desktop 上执行 plugin_manager 更新、启用或重启。
+
+上一阶段（1.3.0，2026-12-19）：新增空输入框连按两次 `Enter` 提交队首、带图片/文件的排队消息整条放回输入框编辑（不覆盖现有草稿），修复空闲旧队列下输入并提交新消息却先发送旧队首的问题，以及审批增强（人话标题、结构化审阅卡、AI 读代码解读、只读插件列表自动放行）。`node test/plugin.test.mjs` **50 / 50 通过**；隔离 DSH `0.3.0-rc.4` Web 实例实测了图片/文件排队消息的输入框编辑、正常输入提交（Stop 后空闲与完整重启后两种场景）、连续两次 Enter 的运行中与 Stop 后空闲场景，以及审批卡和自动放行（见下文）。下面的 24 / 24、32 / 32、38 / 38、40 / 40 为各阶段历史记录。
 
 环境：Windows，DSH `0.3.0-rc.4`（安装包 `app.asar` 源码与独立 CLI）。单元测试 `node --test test/plugin.test.mjs`：**24 / 24 通过**（2026-12-19；包含正常关闭队列修复、默认权限）。
 

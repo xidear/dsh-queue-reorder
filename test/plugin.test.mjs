@@ -2063,6 +2063,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     get(target, property) { return property in target ? target[property] : () => {} },
   })
   const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
     assert.equal(name, 'react')
     return react
   })
@@ -2511,9 +2512,10 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(releasedDrafts.at(-1), [{ id: 'draft-1' }, { id: 'draft-2' }])
   assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image', attachment: imageAttachment }]), true)
   assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image', attachment: imageAttachment }, { type: 'text', text: 'x' }, { type: 'file', attachment: fileAttachment }]), true)
-  assert.equal(plugin.test.canEditQueueInComposer([{ type: 'text', text: 'plain' }]), false)
+  assert.equal(plugin.test.canEditQueueInComposer([{ type: 'text', text: 'plain' }]), true)
   assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image' }]), false)
   assert.equal(plugin.test.canEditQueueInComposer([{ type: 'image', attachment: imageAttachment }, { type: 'file' }]), false)
+  assert.equal(plugin.test.canEditQueueInComposer([]), false)
   assert.deepEqual([...plugin.test.decodeBase64Bytes(Buffer.from('hi').toString('base64'))], [104, 105])
   const macroInjected = macroRegistration.options.inject('session-1')
   assert.deepEqual(await macroInjected.listMacros(), [{ id: 'macro-1', name: 'M', text: 'hello' }])
@@ -2539,11 +2541,78 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(loadedThrough, [42])
 })
 
+test('approval detail explains common non-command tools with concrete arguments', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js?approval-detail-descriptions')
+  const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
+    assert.equal(name, 'react')
+    return { createElement() { return null } }
+  })
+  const t = (key, params) => params === undefined
+    ? key
+    : `${key}(${Object.entries(params).map(([name, value]) => `${name}=${String(value)}`).join(',')})`
+  const describe = (name, args) => plugin.test.describeApprovalCall(name, args, JSON.stringify(args), t)
+
+  const glob = describe('glob', { pattern: '**/*.js', path: 'src' })
+  assert.equal(glob.risk, 'low')
+  assert.equal(glob.readonly, true)
+  assert.match(glob.action, /approval\.glob\.action.*pattern=\*\*\/\*\.js/)
+  assert.equal(glob.effect, 'approval.glob.effect')
+
+  const search = describe('web_search', { queries: ['dsh approval plugin'] })
+  assert.equal(search.readonly, true)
+  assert.match(search.action, /approval\.webSearch\.action/)
+  assert.match(search.action, /dsh approval plugin/)
+
+  const code = describe('run_code', { code: 'console.log(1)' })
+  assert.equal(code.previewLabel, 'approval.preview.code')
+  assert.equal(code.preview, 'console.log(1)')
+
+  const write = describe('write', { file_path: 'a.txt', content: 'hello' })
+  assert.equal(write.previewLabel, 'approval.preview.newContent')
+  assert.equal(write.preview, 'hello')
+
+  const todo = describe('todo_write', { todos: [{ content: 'a', status: 'pending' }, { content: 'b', status: 'in_progress' }] })
+  assert.equal(todo.readonly, true)
+  assert.match(todo.action, /count=2/)
+
+  const mcp = describe('mcp__github__create_issue', { title: 'bug' })
+  assert.match(mcp.action, /server=github,tool=create_issue/)
+  assert.equal(mcp.effect, 'approval.mcp.effect(server=github)')
+
+  const unknown = describe('custom_tool', { file_path: 'notes.txt', limit: 3 })
+  assert.equal(unknown.risk, 'unknown')
+  assert.match(unknown.action, /custom_tool/)
+  assert.match(unknown.action, /file_path=notes\.txt/)
+  assert.equal(unknown.previewLabel, 'approval.preview.args')
+})
+
+test('macro dialog Escape is ignored while an IME composition is active', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js?macro-escape-guard')
+  const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
+    assert.equal(name, 'react')
+    return { createElement() { return null } }
+  })
+  const shouldClose = plugin.test.shouldCloseMacroOnEscape
+  assert.equal(shouldClose({ key: 'Escape' }), true)
+  assert.equal(shouldClose({ key: 'Escape', isComposing: true }), false)
+  assert.equal(shouldClose({ key: 'Escape', keyCode: 229 }), false)
+  assert.equal(shouldClose({ key: 'Enter', isComposing: true }), false)
+  assert.equal(shouldClose({ key: 'a' }), false)
+  assert.equal(shouldClose(null), false)
+})
+
 test('the double-Enter gate accepts only two consecutive plain Enter keydowns', async () => {
   let entry
   globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
   await import('../client.js?double-enter-gate')
   const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
     assert.equal(name, 'react')
     return { createElement() { return null } }
   })
@@ -2584,4 +2653,46 @@ test('the double-Enter gate accepts only two consecutive plain Enter keydowns', 
     assert.equal(gate.keyDown(enter()), false)
     assert.equal(gate.keyDown(enter()), true)
   }
+})
+
+test('approval detail finds nested PTC dispatch calls by callId', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js?ptc-approval-detail')
+  const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
+    assert.equal(name, 'react')
+    return { createElement() { return null } }
+  })
+  const inner = { phase: 'start', callId: 'call_root:ptc:1', parentCallId: 'call_root', name: 'pwsh', argsRaw: '{"command":"docker ps","sandbox_permissions":"danger-full-access"}', subCalls: [] }
+  const resultBlock = { kind: 'tool-result', callId: 'call_root:ptc:2', call: { name: 'pwsh', argsRaw: '{"command":"echo done"}' }, subCalls: [] }
+  const root = { phase: 'start', callId: 'call_root', name: 'run_code', argsRaw: '{"code":"..."}', subCalls: [inner, resultBlock] }
+  const snapshot = { nodes: new Map([
+    ['a', { kind: 'tool-call', data: { root } }],
+    ['b', { kind: 'message', data: {} }],
+  ]) }
+  assert.equal(plugin.test.approvalCallRoot(snapshot, 'call_root:ptc:1'), inner)
+  assert.equal(plugin.test.approvalCallRoot(snapshot, 'call_root'), root)
+  assert.equal(plugin.test.approvalCallRoot(snapshot, 'call_root:ptc:2'), resultBlock)
+  assert.equal(plugin.test.approvalCallRoot(snapshot, 'missing'), undefined)
+})
+
+test('approval review resolves PTC dispatch arguments for nested call ids', async () => {
+  const events = [
+    { type: 'tool/call', data: { callId: 'call_root', name: 'run_code', arguments: '{"code":"await tools.pwsh(...)"}' } },
+    { type: 'tool/ptc-dispatch-start', data: { rootCallId: 'call_root', parentCallId: 'call_root', subCallId: 'call_root:ptc:1', name: 'pwsh', arguments: { command: 'docker ps', sandbox_permissions: 'danger-full-access' } } },
+    { type: 'tool/ptc-dispatch', data: { rootCallId: 'call_root', parentCallId: 'call_root', subCallId: 'call_root:ptc:2', name: 'pwsh', arguments: '{"command":"echo done"}' } },
+  ]
+  const request = { callId: 'call_root:ptc:1', toolName: 'pwsh', agent: { session: { snapshotEvents: () => events } } }
+  assert.deepEqual(findApprovalToolCall(request), { name: 'pwsh', argsRaw: JSON.stringify(events[1].data.arguments) })
+  assert.deepEqual(findApprovalToolCall({ ...request, callId: 'call_root:ptc:2' }), { name: 'pwsh', argsRaw: '{"command":"echo done"}' })
+  assert.equal(findApprovalToolCall({ ...request, callId: 'call_root:ptc:9' }), undefined)
+  let seen
+  const handler = createApprovalReviewHandler({
+    warn() {},
+    analyze: async (_request, call) => { seen = call; return undefined },
+  })
+  const result = await handler(request, async () => 'delegated')
+  assert.equal(result, 'delegated')
+  assert.deepEqual(seen, { name: 'pwsh', argsRaw: JSON.stringify(events[1].data.arguments) })
 })
