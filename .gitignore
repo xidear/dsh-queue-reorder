@@ -16,3 +16,4 @@ scripts/recovery/
 test/*.txt
 *.log
 *.err
+.inspect-ref/
