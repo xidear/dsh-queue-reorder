@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  apply, approvalActionLabel, augmentPermissionCatalog, AUTO_PERMISSION_LABEL, ensureAutoPermissionPreset, migrateLegacyDefaultPermission, patchPermissionPresetPrototype, reconcileUnavailableAutoDefault, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, loadQueueSubmitSettings, parseApprovalAnalysis, parseSandboxEscalation, stripScriptComments,
+  apply, approvalActionLabel, augmentPermissionCatalog, AUTO_PERMISSION_LABEL, ensureAutoPermissionPreset, migrateLegacyDefaultPermission, patchPermissionPresetPrototype, reconcileUnavailableAutoDefault, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, loadQueueSubmitSettings, MESSAGE_DELETE_MARKER, parseApprovalAnalysis, parseSandboxEscalation, planMessageDeletion, stripScriptComments,
 } from '../index.js'
 import {
   APPROVAL_ANALYSIS_GET_DESCRIPTOR,
@@ -13,6 +13,7 @@ import {
   APPROVAL_REVIEW_SET_DESCRIPTOR,
   QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR,
   QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR,
+  QUEUE_DELETE_MESSAGE_DESCRIPTOR,
   QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
   QUEUE_REORDER_DESCRIPTOR,
   TYPERT,
@@ -1920,10 +1921,92 @@ test('apply wires workspace defaults into existing and created sessions and logs
   assert.match(warnings.at(-1), /using the DSH default/)
 })
 
+test('message deletion replaces the chosen reply or turn with marked empty system nodes', () => {
+  const systemMessage = (id) => ({ id, role: 'system', content: [], source: { kind: 'system-prompt' } })
+  const events = [
+    { type: 'system/message', seq: 0, surfaceOp: 'append', data: { turn: 1, step: 1, message: systemMessage('sys') } },
+    { type: 'turn/start', seq: 1, data: { turn: 1 } },
+    { type: 'user/message', seq: 2, surfaceOp: 'append', data: { id: 'u1', content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', seq: 3, surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 'a1', role: 'assistant', content: [] } } },
+    { type: 'tool/result', seq: 4, surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 't1', role: 'tool', content: [] } } },
+    { type: 'assistant/message', seq: 5, surfaceOp: 'append', data: { turn: 1, step: 2, message: { id: 'a2', role: 'assistant', content: [] } } },
+    { type: 'turn/end', seq: 6, data: { turn: 1 } },
+    { type: 'turn/start', seq: 7, data: { turn: 2 } },
+    { type: 'user/message', seq: 8, surfaceOp: 'append', data: { id: 'u2', content: [{ type: 'text', text: 'second' }], source: { kind: 'user' } } },
+    { type: 'assistant/message', seq: 9, surfaceOp: 'append', data: { turn: 2, step: 1, message: { id: 'a3', role: 'assistant', content: [] } } },
+    { type: 'turn/end', seq: 10, data: { turn: 2 } },
+  ]
+  const surface = [0, 2, 3, 4, 5, 8, 9]
+  let nextId = 0
+  const makeId = () => `delete-${++nextId}`
+  const reply = planMessageDeletion(events, surface, { sessionId: 's', messageId: 'a2', target: 'assistant-reply' }, makeId)
+  assert.equal(reply.turn, 1)
+  assert.deepEqual(reply.targetSeqs, [3, 4, 5])
+  assert.deepEqual(reply.inputs.map(input => input[0]), ['system/message', 'system/message', 'system/message'])
+  assert.deepEqual(reply.inputs.map(input => input[2].surfaceOp), [
+    { op: 'replace', startSeq: 3, endSeq: 3 },
+    { op: 'replace', startSeq: 4, endSeq: 4 },
+    { op: 'replace', startSeq: 5, endSeq: 5 },
+  ])
+  assert.deepEqual(reply.inputs.map(input => input[2].sourceEventSeqs), [[3], [4], [5]])
+  for (const input of reply.inputs) {
+    const message = input[1].message
+    assert.equal(input[1].turn, 1)
+    assert.equal(message.role, 'system')
+    assert.deepEqual(message.content, [])
+    assert.equal(message.source.kind, 'system-prompt')
+    assert.deepEqual(message.source[MESSAGE_DELETE_MARKER], { version: 1, kind: 'assistant-reply', turn: 1, messageId: 'a2' })
+  }
+  const turn = planMessageDeletion(events, surface, { sessionId: 's', messageId: 'u1', target: 'user-turn' }, makeId)
+  assert.equal(turn.turn, 1)
+  assert.deepEqual(turn.targetSeqs, [2, 3, 4, 5])
+  assert.equal(turn.targetSeqs.includes(0), false, 'the initial system-prompt node is preserved')
+  assert.equal(turn.inputs.length, 4)
+  assert.equal(turn.inputs[0][2].surfaceOp.startSeq, 2)
+  const already = planMessageDeletion([...events, ...reply.inputs.map((input, index) => ({
+    type: input[0], seq: 11 + index, data: input[1], surfaceOp: input[2].surfaceOp, sourceEventSeqs: input[2].sourceEventSeqs,
+  }))], [0, 2, 9, 12, 13, 14], { sessionId: 's', messageId: 'a2', target: 'assistant-reply' }, makeId)
+  assert.deepEqual(already.inputs, [])
+  assert.equal(already.turn, 1)
+  assert.throws(() => planMessageDeletion(events, surface, { sessionId: 's', messageId: 'missing', target: 'assistant-reply' }), RangeError)
+  assert.throws(() => planMessageDeletion(events, surface, { sessionId: 's', messageId: 'a2', target: 'everything' }), TypeError)
+})
+
+test('deleteMessage appends the planned surface replacements through the live session', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'qr-delete-'))
+  try {
+    const s = {
+      type: 'system/message', seq: 0, surfaceOp: 'append',
+      data: { turn: 1, step: 1, message: { id: 'sys', role: 'system', content: [], source: { kind: 'system-prompt' } } },
+    }
+    const events = [s,
+      { type: 'turn/start', seq: 1, data: { turn: 1 } },
+      { type: 'user/message', seq: 2, surfaceOp: 'append', data: { id: 'u1', content: [], source: { kind: 'user' } } },
+      { type: 'assistant/message', seq: 3, surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 'a1', role: 'assistant', content: [] } } },
+      { type: 'turn/end', seq: 4, data: { turn: 1 } },
+    ]
+    const appended = []
+    const session = { surface: { nodes: [0, 2, 3] }, snapshotEvents: () => events, append: (inputs) => { appended.push(inputs); return [] } }
+    const ctx = { sessionController: { resolveAgent: async () => ({ agent: { session } }) } }
+    const service = createQueueReorderService(ctx, {
+      macrosFile: join(dir, 'macros.json'), workspaceModelsFile: join(dir, 'workspace-models.json'),
+      approvalReviewFile: join(dir, 'approval-review.json'), queueSubmitFile: join(dir, 'queue-submit.json'),
+    })
+    const result = await service.deleteMessage({ sessionId: 's', messageId: 'a1', target: 'assistant-reply' })
+    assert.deepEqual({ deleted: result.deleted, turn: result.turn, removed: result.removed }, { deleted: true, turn: 1, removed: 1 })
+    assert.equal(appended.length, 1)
+    assert.equal(appended[0].length, 1)
+    assert.equal(appended[0][0][0], 'system/message')
+    assert.deepEqual(appended[0][0][1].message.source[MESSAGE_DELETE_MARKER], { version: 1, kind: 'assistant-reply', turn: 1, messageId: 'a1' })
+    await assert.rejects(() => service.deleteMessage({ sessionId: 's', messageId: 'a1', target: 'bad' }), TypeError)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 17)
+  assert.equal(TYPERT.invocations.length, 18)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -2052,6 +2135,18 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.throws(() => queueSubmitSet.parameters[0].codec.create().parse({ enabled: true, extra: true }), TypeError)
   assert.deepEqual(queueSubmitGet.result.create().parse({ enabled: true }), { enabled: true })
   assert.deepEqual(queueSubmitSet.result.create().parse({ enabled: false }), { enabled: false })
+  const deleteMessage = TYPERT.invocations[17]
+  assert.equal(deleteMessage, QUEUE_DELETE_MESSAGE_DESCRIPTOR)
+  assert.equal(deleteMessage.method, 'deleteMessage')
+  assert.equal(deleteMessage.invocation.kind, 'direct')
+  assert.equal(deleteMessage.parameters[0].codec.mode, 'strict')
+  assert.deepEqual(deleteMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'assistant-reply' }), { sessionId: 's', messageId: 'm', target: 'assistant-reply' })
+  assert.deepEqual(deleteMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'user-turn' }), { sessionId: 's', messageId: 'm', target: 'user-turn' })
+  assert.throws(() => deleteMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'turn' }), TypeError)
+  assert.throws(() => deleteMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: '', target: 'user-turn' }), TypeError)
+  assert.throws(() => deleteMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'assistant-reply', extra: true }), TypeError)
+  assert.deepEqual(deleteMessage.result.create().parse({ deleted: true, turn: 2, removed: 3 }), { deleted: true, turn: 2, removed: 3 })
+  assert.throws(() => deleteMessage.result.create().parse({ deleted: false }), TypeError)
 })
 
 test('the Client factory mounts the matching Remote and replaces the queue dock', async () => {
@@ -2082,6 +2177,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const loadedThrough = []
   let steeredRequest
   let submittedFirstRequest
+  let deleteMessageRequest
   let readFileAttachmentRequest
   let localeRegistration
   let menuRegistration
@@ -2184,6 +2280,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
       },
       binding() {
         return {
+          eventSource: { getSnapshot: () => ({ entries: [] }), subscribe: () => () => {} },
           session: {
             loadThrough: async (seq) => { loadedThrough.push(seq) },
             getSnapshot: () => ({ subagent: null }),
@@ -2261,6 +2358,10 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
       submittedFirstRequest = request
       return { ok: true, value: { accepted: true } }
     },
+    deleteMessage: async (request) => {
+      deleteMessageRequest = request
+      return { ok: true, value: { deleted: true, turn: 1, removed: 2 } }
+    },
     readFileAttachment: async (request) => {
       readFileAttachmentRequest = request
       return { ok: true, value: { data: Buffer.from('file-bytes').toString('base64') } }
@@ -2276,12 +2377,12 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 17)
+  assert.equal(mounted.descriptors.length, 18)
   assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
     'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
     'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment', 'getApprovalAnalysis',
-    'getQueueSubmitSettings', 'setQueueSubmitSettings',
+    'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage',
   ])
   assert.equal(mounted.descriptors[0].service, 'queueReorder')
   assert.equal(mounted.descriptors[0].method, 'move')
@@ -2340,6 +2441,10 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(mounted.descriptors[16].parameters[0].codec.create().parse({ enabled: false }), { enabled: false })
   assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ enabled: 'yes' }), TypeError)
   assert.throws(() => mounted.descriptors[16].parameters[0].codec.create().parse({ enabled: true, extra: true }), TypeError)
+  assert.equal(mounted.descriptors[17].method, 'deleteMessage')
+  assert.deepEqual(mounted.descriptors[17].parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'assistant-reply' }), { sessionId: 's', messageId: 'm', target: 'assistant-reply' })
+  assert.throws(() => mounted.descriptors[17].parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'all' }), TypeError)
+  assert.deepEqual(mounted.descriptors[17].result.create().parse({ deleted: true, turn: 1, removed: 2 }), { deleted: true, turn: 1, removed: 2 })
   assert.equal(localeRegistration.namespace, 'queueReorder')
   assert.equal(typeof localeRegistration.dicts.zh['queue.dragHint'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['queue.dragHint'], 'string')
@@ -2362,7 +2467,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
     'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
-    'conversation.approval.detail',
+    'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
   const approvalSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-review')
@@ -2455,6 +2560,22 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(triggerRegistration.options.name, 'conversation.input.left')
   assert.equal(triggerRegistration.options.order, 79)
   assert.equal(typeof triggerRegistration.component, 'function')
+  const assistantDeleteRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-delete-reply')
+  const userDeleteRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-delete-user')
+  const deletionHiderRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-message-deletions')
+  assert.equal(assistantDeleteRegistration.options.name, 'conversation.chat.assistant-actions')
+  assert.equal(userDeleteRegistration.options.name, 'conversation.chat.user-actions')
+  assert.equal(deletionHiderRegistration.options.name, 'conversation.input.dock')
+  assert.equal(typeof assistantDeleteRegistration.component, 'function')
+  assert.equal(typeof userDeleteRegistration.component, 'function')
+  assert.equal(typeof deletionHiderRegistration.component, 'function')
+  assert.equal(typeof deletionHiderRegistration.options.inject('session-1').messageDeletions.getSnapshot, 'function')
+  const deletionInjected = assistantDeleteRegistration.options.inject('session-1')
+  assert.deepEqual(deletionInjected.messageDeletions.getSnapshot(), { turns: [], replies: [] })
+  await deletionInjected.deleteMessage('assistant-1', 'assistant-reply')
+  assert.deepEqual(deleteMessageRequest, { sessionId: 'session-1', messageId: 'assistant-1', target: 'assistant-reply' })
+  assert.equal(typeof localeRegistration.dicts.zh['message.deleteReply'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['message.deleteUser'], 'string')
   assert.equal(approvalDetailRegistration.options.name, 'conversation.approval.detail')
   assert.equal(approvalDetailRegistration.options.priority, -1)
   assert.equal(approvalDetailRegistration.options.locale, 'queueReorder')

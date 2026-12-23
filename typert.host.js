@@ -98,6 +98,29 @@ export function createQueueSubmitFirstRequestSchema() {
   }
 }
 
+export function createMessageDeleteRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: deleteMessage request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'messageId' && key !== 'target') {
+          throw new TypeError(`queueReorder: unexpected deleteMessage request field "${key}"`)
+        }
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) {
+        throw new TypeError('queueReorder: sessionId must be a non-empty string')
+      }
+      if (typeof value.messageId !== 'string' || value.messageId.length === 0) {
+        throw new TypeError('queueReorder: messageId must be a non-empty string')
+      }
+      if (value.target !== 'assistant-reply' && value.target !== 'user-turn') {
+        throw new TypeError('queueReorder: target must be "assistant-reply" or "user-turn"')
+      }
+      return { sessionId: value.sessionId, messageId: value.messageId, target: value.target }
+    },
+  }
+}
+
 export function createReadFileAttachmentRequestSchema() {
   return {
     parse(value) {
@@ -302,6 +325,48 @@ const submitFirstResultCodec = Object.freeze({
   create: createQueueEditResultSchema,
 })
 
+const messageDeleteRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#MessageDeleteRequest',
+  description: 'Session, durable message id, and whether to delete its reply or whole turn.',
+  create: createMessageDeleteRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      messageId: { type: 'string', minLength: 1 },
+      target: { type: 'string', enum: ['assistant-reply', 'user-turn'] },
+    },
+    required: ['sessionId', 'messageId', 'target'],
+    additionalProperties: false,
+  },
+})
+
+const messageDeleteResultCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#MessageDeleteResult',
+  description: 'Whether the transcript message was removed from the model surface.',
+  create: () => ({
+    parse(value) {
+      if (!isRecord(value) || value.deleted !== true || !Number.isSafeInteger(value.turn)
+        || !Number.isSafeInteger(value.removed) || value.removed < 0) {
+        throw new TypeError('queueReorder: invalid message deletion result')
+      }
+      return { deleted: true, turn: value.turn, removed: value.removed }
+    },
+  }),
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      deleted: { type: 'boolean', const: true },
+      turn: { type: 'integer', minimum: 0 },
+      removed: { type: 'integer', minimum: 0 },
+    },
+    required: ['deleted', 'turn', 'removed'],
+    additionalProperties: false,
+  },
+})
+
 const readFileAttachmentRequestCodec = Object.freeze({
   mode: 'strict',
   typeSymbol: 'dsh-queue-reorder#QueueReadFileAttachmentRequest',
@@ -345,6 +410,25 @@ const readFileAttachmentResultCodec = Object.freeze({
     required: ['data'],
     additionalProperties: false,
   },
+})
+
+export const QUEUE_DELETE_MESSAGE_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/deleteMessage`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'deleteMessage',
+  description: 'Delete one transcript reply (its turn\'s assistant/tool output) or one user message\'s whole turn from the model-visible surface without starting a turn or changing the queue.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Session, durable message id, and target (assistant-reply or user-turn).',
+    wire: 'request',
+    source: 'json',
+    codec: messageDeleteRequestCodec,
+    strictCodec: messageDeleteRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: messageDeleteResultCodec,
 })
 
 export const QUEUE_REORDER_DESCRIPTOR = Object.freeze({
@@ -1032,6 +1116,7 @@ export const TYPERT = {
       APPROVAL_ANALYSIS_GET_DESCRIPTOR,
       QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR,
       QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR,
+      QUEUE_DELETE_MESSAGE_DESCRIPTOR,
     ]
   },
   model: { services: [], events: [], objects: [] },

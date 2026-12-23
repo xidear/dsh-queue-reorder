@@ -117,6 +117,97 @@ function assertSubmitFirstRequest(request) {
   }
 }
 
+
+export const MESSAGE_DELETE_MARKER = 'queueReorderDelete'
+export const MESSAGE_DELETE_VERSION = 1
+
+function assertDeleteMessageRequest(request) {
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+    throw new TypeError('queueReorder: deleteMessage request must be an object')
+  }
+  for (const key of Object.keys(request)) {
+    if (key !== 'sessionId' && key !== 'messageId' && key !== 'target') {
+      throw new TypeError(`queueReorder: unexpected deleteMessage request field "${key}"`)
+    }
+  }
+  if (typeof request.sessionId !== 'string' || request.sessionId.length === 0) {
+    throw new TypeError('queueReorder: sessionId must be a non-empty string')
+  }
+  if (typeof request.messageId !== 'string' || request.messageId.length === 0) {
+    throw new TypeError('queueReorder: messageId must be a non-empty string')
+  }
+  if (request.target !== 'assistant-reply' && request.target !== 'user-turn') {
+    throw new TypeError('queueReorder: target must be "assistant-reply" or "user-turn"')
+  }
+}
+
+function messageDeleteMarkerOf(event) {
+  if (event?.type !== 'system/message') return undefined
+  const marker = event.data?.message?.source?.[MESSAGE_DELETE_MARKER]
+  return marker !== null && typeof marker === 'object' && !Array.isArray(marker) ? marker : undefined
+}
+
+/**
+ * Plan the durable model-surface removal for one transcript action.
+ *
+ * An assistant reply owns every assistant/tool message of its turn, leaving the
+ * turn's user inputs intact. Deleting a user message removes its whole turn while
+ * preserving the initial system-prompt surface node. Each removed surface node is
+ * replaced by an empty system message carrying a small deletion marker; the
+ * transcript remains append-only and the browser hides the matching Chat rows.
+ */
+export function planMessageDeletion(events, surfaceNodes, request, createMessageId = randomUUID) {
+  assertDeleteMessageRequest(request)
+  const eventBySeq = new Map(events.map(event => [event.seq, event]))
+  const existing = events.find((event) => {
+    const marker = messageDeleteMarkerOf(event)
+    return marker !== undefined && marker.version === MESSAGE_DELETE_VERSION
+      && marker.kind === request.target && marker.messageId === request.messageId
+  })
+  if (existing !== undefined) return { turn: messageDeleteMarkerOf(existing).turn, targetSeqs: [], inputs: [] }
+  const turnBySeq = new Map()
+  let currentTurn
+  for (const event of events) {
+    if (event.type === 'turn/start' && Number.isSafeInteger(event.data?.turn)) currentTurn = event.data.turn
+    if (currentTurn !== undefined) turnBySeq.set(event.seq, currentTurn)
+    if (event.type === 'turn/end') currentTurn = undefined
+  }
+  const turnOf = event => Number.isSafeInteger(event.data?.turn) ? event.data.turn : turnBySeq.get(event.seq)
+  const targetEvent = events.find(event => request.target === 'assistant-reply'
+    ? event.type === 'assistant/message' && event.surfaceOp === 'append' && event.data?.message?.id === request.messageId
+    : event.type === 'user/message' && event.surfaceOp === 'append' && event.data?.id === request.messageId
+      && event.data?.source?.kind === 'user')
+  if (targetEvent === undefined) throw new RangeError('queueReorder: message was not found in this session')
+  const turn = turnOf(targetEvent)
+  if (!Number.isSafeInteger(turn)) throw new Error('queueReorder: message has no resolvable turn')
+  const selected = []
+  for (const [index, seq] of surfaceNodes.entries()) {
+    const event = eventBySeq.get(seq)
+    if (event === undefined || turnOf(event) !== turn) continue
+    if (request.target === 'user-turn') {
+      if (index > 0) selected.push(event)
+      continue
+    }
+    if (event.type === 'assistant/message' || event.type === 'tool/result') selected.push(event)
+  }
+  const marker = { version: MESSAGE_DELETE_VERSION, kind: request.target, turn, messageId: request.messageId }
+  const inputs = selected.map(event => [
+    'system/message',
+    {
+      turn,
+      step: Number.isSafeInteger(event.data?.step) ? event.data.step : 1,
+      message: {
+        id: createMessageId(),
+        role: 'system',
+        content: [],
+        source: { kind: 'system-prompt', [MESSAGE_DELETE_MARKER]: marker },
+      },
+    },
+    { surfaceOp: { op: 'replace', startSeq: event.seq, endSeq: event.seq }, sourceEventSeqs: [event.seq] },
+  ])
+  return { turn, targetSeqs: selected.map(event => event.seq), inputs }
+}
+
 function rewriteTextContent(content, text) {
   const next = []
   let placed = false
@@ -1093,6 +1184,20 @@ export function createQueueReorderService(ctx, options = {}) {
         }
       }
       return { accepted: true }
+    },
+    async deleteMessage(request, signal) {
+      assertDeleteMessageRequest(request)
+      signal?.throwIfAborted()
+      const found = await ctx.sessionController.resolveAgent(request.sessionId)
+      if (found.error !== undefined) throw found.error
+      signal?.throwIfAborted()
+      const agent = found.agent
+      const session = agent.session
+      const events = typeof session.snapshotEvents === 'function' ? session.snapshotEvents() : []
+      const surfaceNodes = Array.isArray(session.surface?.nodes) ? session.surface.nodes : []
+      const plan = planMessageDeletion(events, surfaceNodes, request)
+      if (plan.inputs.length > 0) session.append(plan.inputs)
+      return { deleted: true, turn: plan.turn, removed: plan.targetSeqs.length }
     },
     listMacros() {
       return runMacroOperation(async () => ({

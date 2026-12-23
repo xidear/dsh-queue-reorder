@@ -1,6 +1,6 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息双向拖动排序（带平滑动画）、队列图片点击全屏预览、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、所有排队消息（含纯文本和附件）整条放回输入框编辑并在提交后回到原队列位置、会话搜索、流程宏、目标守卫、DSH 原生“会话默认权限”中的“自动审查 (EXP)”选项、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
+DSH 增强插件：排队消息双向拖动排序（带平滑动画）、队列图片点击全屏预览、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、所有排队消息（含纯文本和附件）整条放回输入框编辑并在提交后回到原队列位置、直接删除错误的对话回复或用户消息、会话搜索、流程宏、目标守卫、DSH 原生“会话默认权限”中的“自动审查 (EXP)”选项、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
 
 开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
@@ -169,6 +169,18 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
 
 另：`Mingxi2077/dsh-plugin-review` 和 `hqa-shu/dsh-review-mode` 是代码质量 / 对话复盘类审查，不处理 `approval/request`，不能替代审批面板。若以后想要“少弹窗”，可先在隔离 profile 里试 `dsh-auto-approve` 或 `dsh-approval-llm`；它们可以和本插件的解释卡并存（都走 `approval/request` 应答链），但**本次仅调研，未安装任何插件**。
 
+## 12. 直接删除错误的对话消息
+
+发送错消息后不用再在输入框里说“忽略上面”。每条用户消息和每轮最后的助手回复旁都有垃圾桶按钮，点击即删除，不会开启新回合、不会停止当前回合，也不会改动排队消息或输入框草稿。
+
+1. **删除这条回复**（助手消息操作栏）：删除该轮的全部助手/工具输出（包括工具调用结果、思考和最终回复），保留该轮的用户消息与后续轮次。适合删除刚刚发错的回答后重新提问。
+2. **删除这条消息**（用户消息操作栏）：删除该用户消息所属的整轮内容（用户输入及该轮的助手/工具输出），其余轮次不受影响。
+3. **模型不再看到被删内容**：Host 对每个要移除的当前 surface 节点追加一个空的 `system/message` 替换（`surfaceOp: replace`，`content: []`），并在 `message.source.queueReorderDelete` 中记录删除类型、轮次和消息 ID。替换保持原日志、轮次编号与其它消息的 ID 不变；下一轮请求由 DSH 的 `deriveMessages()` 生成，已删节点不会再进入模型上下文。初始系统提示节点始终保留。
+4. **界面同步隐藏**：Client 订阅会话事件窗口，读取删除标记后按 `data-chat-turn` 隐藏对应的 Chat 行（回复删除仅隐藏非用户/非 steering 行，保留本轮用户输入）；刷新页面、重新打开会话后仍生效。Markdown 复制/分支等原生命令、队列 dock 和输入框不受影响。
+5. **只增日志，不改写历史**：原始事件仍保留在会话日志中用于审计、分支与回放，所以全库搜索索引、轮次统计仍可能看到被删内容；它们不再显示在对话区，也不再进入模型上下文。
+
+实现位于 Client 的 `conversation.chat.assistant-actions`、`conversation.chat.user-actions` 动作槽和 `conversation.input.dock` 隐藏器，以及 Host 的 `queueReorder/deleteMessage` Remote（请求体 `{ sessionId, messageId, target: 'assistant-reply' | 'user-turn' }`）。
+
 ## 兼容性
 
 针对 DSH `0.3.0-rc.4` 的 `conversation.input.dock`/`conversation.input.left`/`conversation.approval.detail` 槽位、`approval/request` 事件、`ctx.remote.$mount`、Typert Host 清单、`sessionQuery` 与会话日志事件编写。声明的最低版本为 `^0.3.0-rc.4`。
@@ -181,7 +193,7 @@ node --test test/*.test.mjs
 
 测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、带附件消息读回为草稿附件并追加到已有输入框草稿、`readFileAttachment` 流式读取、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、原生权限目录的自动审查选项/EXP 标签、旧默认权限迁移与不可用回退、Auto 预设原型补丁、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、机械检查规则（JS/PowerShell/Shell/Python）、模型/机械/指定模型与回退模式、Auto review 标题保持、审批分析设置校验与持久化、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 验证图片/文件消息回到输入框编辑及已有草稿保留，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
 
-当前单元测试 54 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 56 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。新增覆盖消息删除计划（回复只删助手/工具、用户消息删整轮且保留初始系统节点）、幂等标记与 `deleteMessage` 服务追加，以及 Typert 和 Client 槽位挂载。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 

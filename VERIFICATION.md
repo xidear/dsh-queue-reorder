@@ -1,5 +1,14 @@
 # 验证记录
 
+## 1.5.0 追加：直接删除错误的对话消息（2026-12-23）
+
+- 背景：模型发错内容并停止后，之前只能在输入框里补一句“忽略上面…”，错误消息仍留在对话与后续模型上下文中。
+- 实现：助手回复操作栏新增“删除这条回复”（移除该轮助手/工具输出、保留用户输入），用户消息操作栏新增“删除这条消息”（移除整轮）；Host `queueReorder/deleteMessage` 用带 `queueReorderDelete` 标记的空 `system/message` 逐节点替换当前 surface 节点，Client 读取会话事件中的标记并隐藏对应 Chat 行。不改写原日志、不开启新回合、不改队列。
+- **严格隔离环境**：全部开发、单测和 UI 验证都在 `git archive HEAD` 导出的临时副本 `C:/Users/admin/AppData/Local/Temp/dsh-delete-iso-20261223/work` 中进行；独立 `DSH_HOME=.../home/.dsh`（只复制测试 profile，`dsh-queue-reorder` junction 指向该临时副本）、独立端口 `60461`、独立 headless Chrome、独立浏览器用户目录。未读取或写入正在使用 Desktop 的会话/profile，未调用 `plugin_manager`，未重启 Desktop；运行中的 Desktop 仍是 `127.0.0.1:62820`。
+- 单元测试（临时副本）：`node test/plugin.test.mjs` **56 / 56 通过**，`node --check client.js`、`node --check index.js`、`node --check typert.host.js` 通过。新增：回复删除只针对助手/工具节点、用户消息删除整轮且保留初始系统提示节点、已有标记幂等、`deleteMessage` 服务追加、Typert 第 18 个方法与 codec、Client 新槽位和注入。
+- 真实隔离 UI（headless Chrome + DSH 0.3.0-rc.4，1280×900）验证：先发送“请只回复：DELETE_REPLY_ONE”，收到 `DELETE_REPLY_ONE`；点击助手回复的删除按钮后，该轮 `assistant-step`（含空思考行）、`turn-process`、`context` 分组与 `turn-tail` 变为 `display:none`，用户消息仍可见，toast 为“已删除这条回复”，刷新页面后仍保持。随后发送“请只回复：DELETE_REPLY_TWO”，收到 `DELETE_REPLY_TWO`（未出现任何新回合之外的干扰）；再点击第一条用户消息的删除按钮，整轮 1 的所有 Chat 行隐藏，轮 2 完整保留，刷新后仍保持；控制台错误 0。
+- 持久证据：会话日志中出现 `assistant/message(seq 20) → system/message(seq 23, surfaceOp: replace 20, queueReorderDelete assistant-reply turn 1)`；随后 `user-turn` 删除以 7 个空的替换节点覆盖该轮的 seq 9–14 与旧删除标记 seq 23。最终当前 surface 节点仅含系统提示、若干空删除标记，以及轮 2 的 user/message、assistant/message；轮 1 的用户/助手/上下文节点和已删回复都不再属于模型消息面。日志追加期间没有新的 `turn/start`，轮次编号、队列和输入状态不变。
+- 范围说明：仅替换隔离副本的代码与文档；运行中的 Desktop 尚未重载/重启，需用户自行重载后才加载 1.5.0。原始日志保留，因此全库搜索索引和底部轮次/步数统计可能仍包含被删内容；对话区显示与后续模型上下文已移除。
 ## 1.4.0 追加：PTC 内层调用的审批详情不再空白
 
 - 用户反馈：审批卡只显示“暂时读不到这次调用的参数；请以卡片上方的说明为准。”，没有命令等关键信息。

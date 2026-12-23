@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const { ImageLightbox } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
-    const { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } = React
+    const { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } = React
 
     const NS = 'queueReorder'
     const PACKAGE = 'dsh-queue-reorder'
@@ -40,6 +40,12 @@ window.__ModuleLoader__.load({
       'queue.moved': '已移动到第 {position} 条，共 {total} 条',
       'queue.submitFirstFailed': '提交队首失败，请重试。',
       'queue.submittedFirst': '已提交队首消息',
+      'message.deleteReply': '删除这条回复',
+      'message.deleteUser': '删除这条消息',
+      'message.deleting': '正在删除…',
+      'message.deletedReply': '已删除这条回复',
+      'message.deletedUser': '已删除这条消息及回复',
+      'message.deleteFailed': '删除失败，请重试。',
       'macro.label': '宏',
       'macro.open': '打开流程宏',
       'macro.title': '流程宏',
@@ -305,6 +311,12 @@ window.__ModuleLoader__.load({
       'queue.moved': 'Moved to position {position} of {total}',
       'queue.submitFirstFailed': 'Could not submit the first queued message. Try again.',
       'queue.submittedFirst': 'Submitted the first queued message',
+      'message.deleteReply': 'Delete this reply',
+      'message.deleteUser': 'Delete this message',
+      'message.deleting': 'Deleting…',
+      'message.deletedReply': 'Reply deleted',
+      'message.deletedUser': 'Message and reply deleted',
+      'message.deleteFailed': 'Could not delete the message. Try again.',
       'macro.label': 'Macros',
       'macro.open': 'Open prompt macros',
       'macro.title': 'Prompt macros',
@@ -1054,6 +1066,47 @@ window.__ModuleLoader__.load({
       typeSymbol: 'dsh-queue-reorder#QueueSteerResult',
       create: () => ({ parse: value => value }),
     }
+    const messageDeleteRequestSchema = {
+      parse(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: deleteMessage request must be an object')
+        for (const key of Object.keys(value)) {
+          if (key !== 'sessionId' && key !== 'messageId' && key !== 'target') throw new TypeError(`queueReorder: unexpected deleteMessage request field "${key}"`)
+        }
+        if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) throw new TypeError('queueReorder: sessionId must be a non-empty string')
+        if (typeof value.messageId !== 'string' || value.messageId.length === 0) throw new TypeError('queueReorder: messageId must be a non-empty string')
+        if (value.target !== 'assistant-reply' && value.target !== 'user-turn') throw new TypeError('queueReorder: target must be "assistant-reply" or "user-turn"')
+        return { sessionId: value.sessionId, messageId: value.messageId, target: value.target }
+      },
+    }
+    const messageDeleteRequestCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#MessageDeleteRequest',
+      create: () => messageDeleteRequestSchema,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string', minLength: 1 },
+          messageId: { type: 'string', minLength: 1 },
+          target: { type: 'string', enum: ['assistant-reply', 'user-turn'] },
+        },
+        required: ['sessionId', 'messageId', 'target'],
+        additionalProperties: false,
+      },
+    }
+    const messageDeleteResultCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#MessageDeleteResult',
+      create: () => ({
+        parse(value) {
+          if (value === null || typeof value !== 'object' || Array.isArray(value) || value.deleted !== true
+            || !Number.isSafeInteger(value.turn) || !Number.isSafeInteger(value.removed) || value.removed < 0) {
+            throw new TypeError('queueReorder: invalid message deletion result')
+          }
+          return { deleted: true, turn: value.turn, removed: value.removed }
+        },
+      }),
+    }
+
     const macroSaveRequestSchema = {
       parse(value) {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: macro request must be an object')
@@ -1618,6 +1671,22 @@ window.__ModuleLoader__.load({
         }],
         cancellation: { parameter: 'signal' },
         result: queueSubmitResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/deleteMessage`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'deleteMessage',
+        description: 'Delete a transcript reply (its turn\'s assistant/tool output) or a user message\'s whole turn from the model-visible surface without starting a turn or changing the queue.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: messageDeleteRequestCodec,
+          strictCodec: messageDeleteRequestCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: messageDeleteResultCodec,
       }],
     }
 
@@ -4423,6 +4492,144 @@ window.__ModuleLoader__.load({
       )
     }
 
+    const MESSAGE_DELETE_MARKER = 'queueReorderDelete'
+    const MESSAGE_DELETE_VERSION = 1
+    const MESSAGE_DELETE_CSS = `
+.dsh-queue-reorder-deletionAnchor{display:none!important;}
+[data-queue-reorder-hidden]{display:none!important;}
+.dsh-queue-reorder-deleteAction{display:grid;flex:none;place-items:center;width:24px;height:24px;padding:0;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;}
+.dsh-queue-reorder-deleteAction:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);}
+.dsh-queue-reorder-deleteAction:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:-2px;}
+.dsh-queue-reorder-deleteAction:disabled{cursor:default;opacity:0.45;}
+`
+
+    function createMessageDeletionView(ctx, sessionId) {
+      const binding = ctx.sessions.binding(sessionId)
+      if (binding === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no binding`)
+      const listeners = new Set()
+      let stop
+      let snapshot = { turns: [], replies: [] }
+      const same = (left, right) => left.length === right.length && left.every((value, index) => value === right[index])
+      const refresh = () => {
+        const turns = new Set()
+        const replies = new Set()
+        for (const entry of binding.eventSource.getSnapshot().entries) {
+          if (entry.type !== 'event') continue
+          const event = entry.event
+          if (event.type !== 'system/message') continue
+          const marker = event.data?.message?.source?.[MESSAGE_DELETE_MARKER]
+          if (marker === null || typeof marker !== 'object' || marker.version !== MESSAGE_DELETE_VERSION
+            || !Number.isSafeInteger(marker.turn)) continue
+          if (marker.kind === 'user-turn') turns.add(marker.turn)
+          else if (marker.kind === 'assistant-reply') replies.add(marker.turn)
+        }
+        const next = {
+          turns: [...turns].sort((a, b) => a - b),
+          replies: [...replies].sort((a, b) => a - b),
+        }
+        if (same(next.turns, snapshot.turns) && same(next.replies, snapshot.replies)) return
+        snapshot = next
+        for (const listener of [...listeners]) listener()
+      }
+      return {
+        getSnapshot: () => snapshot,
+        subscribe(listener) {
+          listeners.add(listener)
+          if (stop === undefined) {
+            stop = binding.eventSource.subscribe(refresh)
+            refresh()
+          }
+          return () => {
+            listeners.delete(listener)
+            if (listeners.size === 0 && stop !== undefined) {
+              stop()
+              stop = undefined
+            }
+          }
+        },
+      }
+    }
+
+    /** Hide transcript rows whose messages were removed from the model surface. */
+    function MessageDeletionHider({ messageDeletions }) {
+      const state = useSyncExternalStore(messageDeletions.subscribe, messageDeletions.getSnapshot)
+      const anchorRef = useRef(null)
+      useEffect(() => {
+        const anchor = anchorRef.current
+        const scope = anchor?.closest('[data-conversation-session]')
+        if (scope === null || scope === undefined) return undefined
+        let frame
+        const apply = () => {
+          frame = undefined
+          const hiddenTurns = new Set(state.turns)
+          const hiddenReplies = new Set(state.replies)
+          for (const row of scope.querySelectorAll('[data-chat-turn]')) {
+            const turn = Number(row.getAttribute('data-chat-turn'))
+            let hide = hiddenTurns.has(turn)
+            if (!hide && hiddenReplies.has(turn)) {
+              const kind = row.getAttribute('data-chat-flow-kind')
+              hide = kind !== 'user' && kind !== 'steering' && kind !== 'turn-trigger'
+            }
+            if (hide) {
+              if (!row.hasAttribute('data-queue-reorder-hidden')) row.setAttribute('data-queue-reorder-hidden', '')
+            } else if (row.hasAttribute('data-queue-reorder-hidden')) {
+              row.removeAttribute('data-queue-reorder-hidden')
+            }
+          }
+        }
+        apply()
+        if (state.turns.length === 0 && state.replies.length === 0) return undefined
+        const observer = new MutationObserver(() => {
+          if (frame === undefined) frame = requestAnimationFrame(apply)
+        })
+        observer.observe(scope, { childList: true, subtree: true })
+        return () => {
+          observer.disconnect()
+          if (frame !== undefined) cancelAnimationFrame(frame)
+        }
+      }, [state])
+      return h('span', {
+        ref: anchorRef,
+        className: 'dsh-queue-reorder-deletionAnchor',
+        'aria-hidden': 'true',
+      }, h('style', null, MESSAGE_DELETE_CSS))
+    }
+
+    function MessageDeleteAction({ messageId, target, deleteMessage, notify, t }) {
+      const [pending, setPending] = useState(false)
+      const label = t(target === 'assistant-reply' ? 'message.deleteReply' : 'message.deleteUser')
+      const run = useCallback(() => {
+        if (pending) return
+        setPending(true)
+        Promise.resolve()
+          .then(() => deleteMessage(messageId, target))
+          .then(() => notify('info', t(target === 'assistant-reply' ? 'message.deletedReply' : 'message.deletedUser')))
+          .catch((error) => {
+            console.warn('dsh-queue-reorder: message deletion failed', error)
+            notify('error', t('message.deleteFailed'))
+          })
+          .finally(() => setPending(false))
+      }, [pending, messageId, target, deleteMessage, notify, t])
+      return h('button', {
+        type: 'button',
+        className: 'dsh-queue-reorder-deleteAction',
+        'aria-label': pending ? t('message.deleting') : label,
+        title: label,
+        'data-queue-reorder-delete': target,
+        'data-message-id': messageId,
+        disabled: pending,
+        onClick: run,
+      }, h(TrashIcon, { size: 14 }))
+    }
+
+    function AssistantDeleteAction(props) {
+      return h(MessageDeleteAction, { ...props, target: 'assistant-reply' })
+    }
+
+    function UserDeleteAction(props) {
+      return h(MessageDeleteAction, { ...props, target: 'user-turn' })
+    }
+
     function SearchTrigger({ t }) {
       return h('button', {
         type: 'button',
@@ -4443,6 +4650,28 @@ window.__ModuleLoader__.load({
             throw result?.error ?? new Error(`queue-reorder: ${label} failed without a result`)
           }
           return result.value
+        }
+        const messageDeletionViews = new Map()
+        const messageDeletionsFor = (sessionId) => {
+          let view = messageDeletionViews.get(sessionId)
+          if (view === undefined) {
+            view = createMessageDeletionView(ctx, sessionId)
+            messageDeletionViews.set(sessionId, view)
+          }
+          return view
+        }
+        const messageDeleteInjected = (sessionId) => {
+          const actx = ctx.sessions.scope(sessionId)
+          if (actx === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no scope`)
+          const conversation = actx.get('conversation')
+          if (conversation === undefined) throw new Error('queue-reorder: conversation service unavailable')
+          return {
+            messageDeletions: messageDeletionsFor(sessionId),
+            deleteMessage: async (messageId, target) => {
+              remoteValue(await queueRemote.deleteMessage({ sessionId, messageId, target }), 'delete message')
+            },
+            notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
+          }
         }
         const queueSubmitSettings = { enabled: true }
         try {
@@ -4651,6 +4880,27 @@ window.__ModuleLoader__.load({
           order: 79,
           locale: NS,
         }, SearchTrigger))
+        ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
+          name: 'conversation.chat.assistant-actions',
+          id: 'queue-reorder-delete-reply',
+          order: 30,
+          locale: NS,
+          inject: (sessionId) => messageDeleteInjected(sessionId),
+        }, AssistantDeleteAction))
+        ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
+          name: 'conversation.chat.user-actions',
+          id: 'queue-reorder-delete-user',
+          order: 10,
+          locale: NS,
+          inject: (sessionId) => messageDeleteInjected(sessionId),
+        }, UserDeleteAction))
+        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+          name: 'conversation.input.dock',
+          id: 'queue-reorder-message-deletions',
+          order: 1,
+          priority: -10,
+          inject: (sessionId) => ({ messageDeletions: messageDeletionsFor(sessionId) }),
+        }, MessageDeletionHider))
         ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({
           name: 'conversation.approval.detail',
           priority: -1,
