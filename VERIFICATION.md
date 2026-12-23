@@ -1,5 +1,14 @@
 # 验证记录
 
+## 1.6.0 追加：输入框已有图片拖动排序（2026-12-23）
+
+- 需求：在输入框输入或编辑消息时，已有图片缩略图不能拖动排序。
+- 实现：Client 在 `conversation.input.dock` 注册 `ComposerImageReorder`，通过自定义 `data-queue-reorder-image-id` 把 DSH 附件栏的图片缩略图标记为可拖动；`dragstart/dragenter/dragover/dragleave/drop/dragend` 均在当前会话范围内处理，目标左/右半区决定 before/after。松手后用 `reorderDraftAttachmentIds()` 计算新顺序，再调用 SessionInput `removeAttachment`/`addAttachments` 更新同一份 `attachmentIds`，不触碰文字草稿，也不释放预览 URL。仅图片可拖动，文件卡片保持相对顺序。
+- **严格隔离环境**：从 `316c90b` 导出临时副本 `C:/Users/admin/AppData/Local/Temp/dsh-image-drag-iso-20261223/work`；独立 `DSH_HOME=.../home/.dsh`（`verifydrag` 测试 profile，`dsh-queue-reorder` junction 指向该副本）、独立端口 `60471`、独立 headless Chrome 用户目录；未调用 `plugin_manager`，未重启当前 Desktop（`127.0.0.1:62820`，PID 32148 未变），测试后已停掉隔离宿主并清理临时目录。
+- 单元测试（临时副本）：`node test/plugin.test.mjs` **56 / 56 通过**，三个 JS 文件 `node --check` 通过；新增图片前/后移动、原地不动、缺失 id 的纯函数断言，Client 新 dock 注册及注入断言。
+- 真实隔离 UI（headless Chrome + DSH 0.3.0-rc.4，1280×900）：通过输入框文件输入上传 `sample-a.png`、`sample-b.png`、`sample-c.png`，输入“图片排序测试：请只回复 IMAGE_DRAG_OK”后用真实鼠标拖动。初始顺序 `[a,b,c]`；首图拖到第三张右侧后为 `[b,c,a]`；末图拖到第一张左侧后回到 `[a,b,c]`；首图拖到第二张右侧后为 `[b,a,c]`；每次拖动时都有 1 个 `drop` 指示和 1 个 dragging 标记，结束后均清零。发送后会话日志 `user/message`（seq 8）的 content 顺序为 `sample-b.png、sample-a.png、sample-c.png、文字`，证明界面与模型收到的附件顺序一致。控制台错误 0。
+- 回归：缩略图点击仍打开 Lightbox 对话框（dialog=1，Esc 后为 0）；点击移除按钮后附件由 2 张变 1 张。截图证据保存在 `artifacts/image-drag-after.png`、`artifacts/image-drag-sent.png`。
+- 范围说明：只改 Client；现有 Host 1.5.0 Remote 无需变更。排序不影响文字草稿、光标和排队消息；文件卡片不能拖动。当前 Desktop 需刷新/重载插件后加载此功能。
 ## 1.5.0 追加：直接删除错误的对话消息（2026-12-23）
 
 - 背景：模型发错内容并停止后，之前只能在输入框里补一句“忽略上面…”，错误消息仍留在对话与后续模型上下文中。

@@ -46,6 +46,7 @@ window.__ModuleLoader__.load({
       'message.deletedReply': '已删除这条回复',
       'message.deletedUser': '已删除这条消息及回复',
       'message.deleteFailed': '删除失败，请重试。',
+      'imageDrag.reorderFailed': '图片排序失败，请重试。',
       'macro.label': '宏',
       'macro.open': '打开流程宏',
       'macro.title': '流程宏',
@@ -317,6 +318,7 @@ window.__ModuleLoader__.load({
       'message.deletedReply': 'Reply deleted',
       'message.deletedUser': 'Message and reply deleted',
       'message.deleteFailed': 'Could not delete the message. Try again.',
+      'imageDrag.reorderFailed': 'Could not reorder the images. Try again.',
       'macro.label': 'Macros',
       'macro.open': 'Open prompt macros',
       'macro.title': 'Prompt macros',
@@ -4503,6 +4505,168 @@ window.__ModuleLoader__.load({
 .dsh-queue-reorder-deleteAction:disabled{cursor:default;opacity:0.45;}
 `
 
+    function reorderDraftAttachmentIds(ids, sourceId, targetId, place) {
+      if (sourceId === targetId || !ids.includes(sourceId) || !ids.includes(targetId)) return null
+      const next = ids.filter(id => id !== sourceId)
+      const targetIndex = next.indexOf(targetId)
+      if (targetIndex < 0) return null
+      next.splice(targetIndex + (place === 'after' ? 1 : 0), 0, sourceId)
+      return next
+    }
+
+    const IMAGE_REORDER_CSS = `
+.dsh-queue-reorder-imageDragAnchor{display:none!important;}
+[data-queue-reorder-image-id]{cursor:grab;}
+[data-queue-reorder-image-id]:active{cursor:grabbing;}
+[data-queue-reorder-image-thumb] img{-webkit-user-drag:none;user-select:none;}
+[data-queue-reorder-image-dragging]{opacity:0.45;}
+[data-queue-reorder-drop='before']{box-shadow:inset 3px 0 0 var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary));}
+[data-queue-reorder-drop='after']{box-shadow:inset -3px 0 0 var(--dsw-alias-state-business-primary, var(--dsw-alias-label-primary));}
+`
+
+    /** Enable pointer drag-reorder on the draft image thumbnails of the composer. */
+    function ComposerImageReorder({ readDraftImages, reorderDraftImages, notify, t }) {
+      const anchorRef = useRef(null)
+      useEffect(() => {
+        const anchor = anchorRef.current
+        const scope = anchor?.closest('[data-conversation-session]')
+        if (scope === null || scope === undefined) return undefined
+        let card = null
+        let dragId = null
+        let drop = null
+        let frame
+        const clearDrop = () => {
+          if (card !== null) {
+            for (const item of card.querySelectorAll('[data-queue-reorder-drop]')) item.removeAttribute('data-queue-reorder-drop')
+          }
+          drop = null
+        }
+        const finishDrag = () => {
+          if (card !== null) {
+            for (const item of card.querySelectorAll('[data-queue-reorder-image-dragging]')) item.removeAttribute('data-queue-reorder-image-dragging')
+          }
+          dragId = null
+          clearDrop()
+        }
+        const sync = () => {
+          frame = undefined
+          card = scope.querySelector('[data-composer-card]')
+          if (card === null) return
+          const byPreview = new Map()
+          for (const image of readDraftImages()) {
+            if (typeof image.previewUrl === 'string' && image.previewUrl !== '') byPreview.set(image.previewUrl, image)
+          }
+          const marked = new Set()
+          for (const img of card.querySelectorAll('img')) {
+            const match = byPreview.get(img.getAttribute('src') ?? '')
+            if (match === undefined) continue
+            const thumb = img.closest('button')
+            if (thumb === null || thumb === undefined || !card.contains(thumb)) continue
+            thumb.setAttribute('data-queue-reorder-image-id', match.id)
+            thumb.setAttribute('draggable', 'true')
+            thumb.setAttribute('data-queue-reorder-image-thumb', '')
+            img.setAttribute('draggable', 'false')
+            marked.add(thumb)
+          }
+          for (const item of card.querySelectorAll('[data-queue-reorder-image-id]')) {
+            if (marked.has(item)) continue
+            if (dragId !== null && item.getAttribute('data-queue-reorder-image-id') === dragId) dragId = null
+            item.removeAttribute('data-queue-reorder-image-id')
+            item.removeAttribute('draggable')
+            item.removeAttribute('data-queue-reorder-image-thumb')
+            item.removeAttribute('data-queue-reorder-drop')
+            item.removeAttribute('data-queue-reorder-image-dragging')
+          }
+        }
+        const schedule = () => { if (frame === undefined) frame = requestAnimationFrame(sync) }
+        const imageItemOf = (event) => {
+          const target = event.target instanceof Element ? event.target : null
+          const item = target?.closest('[data-queue-reorder-image-id]')
+          return item !== null && item !== undefined && scope.contains(item) ? item : null
+        }
+        const dropTargetOf = (event) => {
+          const item = imageItemOf(event)
+          if (item === null) return null
+          const rect = item.getBoundingClientRect()
+          return {
+            id: item.getAttribute('data-queue-reorder-image-id'),
+            place: event.clientX > rect.left + rect.width / 2 ? 'after' : 'before',
+          }
+        }
+        const setDrop = (target) => {
+          if (target === null) { clearDrop(); return }
+          if (drop !== null && drop.id === target.id && drop.place === target.place) return
+          clearDrop()
+          drop = target
+          const item = [...scope.querySelectorAll('[data-queue-reorder-image-id]')]
+            .find(candidate => candidate.getAttribute('data-queue-reorder-image-id') === target.id)
+          if (item !== undefined) item.setAttribute('data-queue-reorder-drop', target.place)
+        }
+        const onDragStart = (event) => {
+          const item = imageItemOf(event)
+          if (item === null) return
+          dragId = item.getAttribute('data-queue-reorder-image-id')
+          item.setAttribute('data-queue-reorder-image-dragging', '')
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'move'
+            try { event.dataTransfer.setData('text/plain', dragId) } catch {}
+          }
+        }
+        const onDragOver = (event) => {
+          if (dragId === null) return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+          const target = dropTargetOf(event)
+          setDrop(target !== null && target.id !== dragId ? target : null)
+        }
+        const onDragEnter = (event) => {
+          if (dragId === null) return
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        const onDragLeave = (event) => {
+          if (dragId === null) return
+          event.stopPropagation()
+          if (event.relatedTarget instanceof Node && scope.contains(event.relatedTarget)) return
+          clearDrop()
+        }
+        const onDrop = (event) => {
+          if (dragId === null) return
+          event.preventDefault()
+          event.stopPropagation()
+          const source = dragId
+          const target = dropTargetOf(event) ?? drop
+          finishDrag()
+          if (target === null || target.id === source) return
+          if (!reorderDraftImages(source, target.id, target.place)) notify('error', t('imageDrag.reorderFailed'))
+          schedule()
+        }
+        const onDragEnd = () => { if (dragId !== null) { finishDrag(); schedule() } }
+        const observer = new MutationObserver(schedule)
+        observer.observe(scope, { childList: true, subtree: true })
+        scope.addEventListener('dragstart', onDragStart)
+        scope.addEventListener('dragenter', onDragEnter)
+        scope.addEventListener('dragover', onDragOver)
+        scope.addEventListener('dragleave', onDragLeave)
+        scope.addEventListener('drop', onDrop)
+        scope.addEventListener('dragend', onDragEnd)
+        sync()
+        return () => {
+          observer.disconnect()
+          if (frame !== undefined) cancelAnimationFrame(frame)
+          scope.removeEventListener('dragstart', onDragStart)
+          scope.removeEventListener('dragenter', onDragEnter)
+          scope.removeEventListener('dragover', onDragOver)
+          scope.removeEventListener('dragleave', onDragLeave)
+          scope.removeEventListener('drop', onDrop)
+          scope.removeEventListener('dragend', onDragEnd)
+        }
+      }, [readDraftImages, reorderDraftImages, notify, t])
+      return h('span', { ref: anchorRef, className: 'dsh-queue-reorder-imageDragAnchor', 'aria-hidden': 'true' },
+        h('style', null, IMAGE_REORDER_CSS))
+    }
+
     function createMessageDeletionView(ctx, sessionId) {
       const binding = ctx.sessions.binding(sessionId)
       if (binding === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no binding`)
@@ -4650,6 +4814,52 @@ window.__ModuleLoader__.load({
             throw result?.error ?? new Error(`queue-reorder: ${label} failed without a result`)
           }
           return result.value
+        }
+        const draftImageViews = new Map()
+        const draftImageViewFor = (sessionId) => {
+          let view = draftImageViews.get(sessionId)
+          if (view !== undefined) return view
+          const actx = ctx.sessions.scope(sessionId)
+          if (actx === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no scope`)
+          const conversation = actx.get('conversation')
+          if (conversation === undefined) throw new Error('queue-reorder: conversation service unavailable')
+          const input = conversation.input.for(actx)
+          const rollback = (ids) => {
+            for (const id of input.state.getSnapshot().attachmentIds) input.removeAttachment(id)
+            if (ids.length > 0) input.addAttachments(ids)
+          }
+          view = {
+            readDraftImages() {
+              const ids = input.state.getSnapshot().attachmentIds
+              if (typeof conversation.resolveDraftAttachments !== 'function') return []
+              const items = conversation.resolveDraftAttachments(ids)
+              if (!Array.isArray(items)) return []
+              return items.filter(item => item?.kind === 'image').map(item => ({ id: item.id, previewUrl: item.previewUrl }))
+            },
+            reorderDraftImages(sourceId, targetId, place) {
+              const state = input.state.getSnapshot()
+              if (state.phase === 'adjudicating' || state.phase === 'submitting' || state.phase === 'sending') return false
+              const next = reorderDraftAttachmentIds(state.attachmentIds, sourceId, targetId, place)
+              if (next === null) return true
+              const before = state.attachmentIds.slice()
+              const removed = []
+              for (const id of before) {
+                if (!input.removeAttachment(id)) {
+                  if (removed.length > 0) input.addAttachments(removed)
+                  return false
+                }
+                removed.push(id)
+              }
+              if (!input.addAttachments(next)) {
+                rollback(before)
+                return false
+              }
+              return true
+            },
+            notify(level, text) { input.notify(level, text) },
+          }
+          draftImageViews.set(sessionId, view)
+          return view
         }
         const messageDeletionViews = new Map()
         const messageDeletionsFor = (sessionId) => {
@@ -4901,6 +5111,14 @@ window.__ModuleLoader__.load({
           priority: -10,
           inject: (sessionId) => ({ messageDeletions: messageDeletionsFor(sessionId) }),
         }, MessageDeletionHider))
+        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+          name: 'conversation.input.dock',
+          id: 'queue-reorder-image-reorder',
+          order: 2,
+          priority: -11,
+          locale: NS,
+          inject: (sessionId) => draftImageViewFor(sessionId),
+        }, ComposerImageReorder))
         ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({
           name: 'conversation.approval.detail',
           priority: -1,
@@ -4915,7 +5133,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, approvalCallRoot },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, approvalCallRoot, reorderDraftAttachmentIds },
     }
   },
 })

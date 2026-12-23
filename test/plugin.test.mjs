@@ -2467,7 +2467,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
     'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
-    'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.approval.detail',
+    'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.input.dock', 'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
   const approvalSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-review')
@@ -2576,6 +2576,22 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(deleteMessageRequest, { sessionId: 'session-1', messageId: 'assistant-1', target: 'assistant-reply' })
   assert.equal(typeof localeRegistration.dicts.zh['message.deleteReply'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['message.deleteUser'], 'string')
+  const imageReorderRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-image-reorder')
+  assert.equal(imageReorderRegistration.options.name, 'conversation.input.dock')
+  assert.equal(imageReorderRegistration.options.order, 2)
+  assert.equal(imageReorderRegistration.options.priority, -11)
+  assert.equal(typeof imageReorderRegistration.component, 'function')
+  const imageReorderInjected = imageReorderRegistration.options.inject('session-1')
+  assert.equal(typeof imageReorderInjected.readDraftImages, 'function')
+  assert.equal(typeof imageReorderInjected.reorderDraftImages, 'function')
+  assert.equal(typeof imageReorderInjected.notify, 'function')
+  assert.equal(typeof localeRegistration.dicts.zh['imageDrag.reorderFailed'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['imageDrag.reorderFailed'], 'string')
+  assert.deepEqual(plugin.test.reorderDraftAttachmentIds(['a', 'b', 'c'], 'a', 'c', 'after'), ['b', 'c', 'a'])
+  assert.deepEqual(plugin.test.reorderDraftAttachmentIds(['a', 'b', 'c'], 'c', 'a', 'before'), ['c', 'a', 'b'])
+  assert.deepEqual(plugin.test.reorderDraftAttachmentIds(['a', 'b', 'c'], 'b', 'a', 'after'), ['a', 'b', 'c'])
+  assert.equal(plugin.test.reorderDraftAttachmentIds(['a', 'b'], 'a', 'missing', 'before'), null)
+  assert.equal(plugin.test.reorderDraftAttachmentIds(['a', 'b'], 'a', 'a', 'before'), null)
   assert.equal(approvalDetailRegistration.options.name, 'conversation.approval.detail')
   assert.equal(approvalDetailRegistration.options.priority, -1)
   assert.equal(approvalDetailRegistration.options.locale, 'queueReorder')
