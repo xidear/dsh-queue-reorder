@@ -246,6 +246,13 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
 
 旧 `ds-harness-remote`（Desktop profile 插件、`~/.dsh/ds-harness-remote` 状态、proxy-cf 上的旧 server/gateway）已于 2026-12-25 清理；备份在 `~/.dsh/backups/ds-harness-remote-state-20261225.tar.gz` 与服务器 `/home/xidear/dsh-remote-backup-20261225.tar.gz`。
 
+### 安装状态（2026-12-25 更新）
+
+- 全套 mmdb 只有这一个 npm 包，无额外 dependencies：`dsh-queue-reorder` **1.5.0**（link 到本仓库）。
+- 已 link 的 profile：`~/.dsh/profiles/desktop`、`~/.dsh/profiles/web`、company 的 `dsh-home/profiles/company`。
+- company web 已重启载入 1.5.0（含“DSH 增强”面板与 MMDB Remote），`--dump-config` 可见 `queue-reorder` 与 `session-query-sqlite` 的 `openAt: first-search` 补丁。
+- 已把 `~/.dsh/better-tools/remote-deployment.json`（含 `proxy.tangpande.cn:19393` 的成功部署状态和二维码）复制到 company 的 `dsh-home/better-tools/`，company 面板打开也能直接看到二维码。
+
 ## 兼容性
 
 Remote 模式下本地/远端互斥、缺少历史预加载的源码核对和实测见 [REMOTE-IMPROVEMENTS.md](REMOTE-IMPROVEMENTS.md)（2026-12-24，仅调研，尚未实现）。
