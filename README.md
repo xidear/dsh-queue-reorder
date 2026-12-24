@@ -69,8 +69,9 @@ DSH 增强插件：排队消息双向拖动排序（带平滑动画）、队列�
 
 1. 填写名称和完整指令内容后保存。
 2. 列表里点击“发送”即把这段指令发送到当前会话（走普通发送路径：空闲时开新回合，繁忙时进入队列）。
-3. 可编辑已有宏或删除。宏保存在 `$DSH_HOME/better-tools/macros.json`，采用串行原子写入，重启后仍在。
-4. 弹窗的 `Escape` 关闭只在非组词状态生效：用中文/日文等输入法组词时，按 `Esc` 取消候选不会再误关整个流程宏弹窗；结束组词后普通 `Esc` 仍可关闭。
+3. 也可以直接在输入框只输入宏名称（如 `提交测试`），按 `Enter` 或点发送按钮，就会直接发送该宏的指令内容，而不是把宏名称本身发出去。名称按首尾去空白后的完全一致匹配，区分大小写；输入框必须没有附件、未在输入法组词、命令菜单未打开。没有同名宏时仍按普通消息发送。
+4. 可编辑已有宏或删除。宏保存在 `$DSH_HOME/better-tools/macros.json`，采用串行原子写入，重启后仍在。
+5. 弹窗的 `Escape` 关闭只在非组词状态生效：用中文/日文等输入法组词时，按 `Esc` 取消候选不会再误关整个流程宏弹窗；结束组词后普通 `Esc` 仍可关闭。
 
 ## 5. 运行中新指令的目标守卫
 
@@ -192,7 +193,9 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
 
 ## 兼容性
 
-针对 DSH `0.3.0-rc.4` 的 `conversation.input.dock`/`conversation.input.left`/`conversation.approval.detail` 槽位、`approval/request` 事件、`ctx.remote.$mount`、Typert Host 清单、`sessionQuery` 与会话日志事件编写。声明的最低版本为 `^0.3.0-rc.4`。
+针对 DSH `0.3.0-rc.4` 的 `conversation.input.dock`/`conversation.input.left`/`conversation.approval.detail` 槽位、`approval/request` 事件、`ctx.remote.$mount`、Typert Host 清单、`sessionQuery` 与会话日志事件编写。声明的最低版本为 `^0.3.0-rc.4`，该范围同时接受 `0.3.0-rc.5`（DSH 的版本检查启用 `includePrerelease`）。
+
+已适配 DSH `0.3.0-rc.5`：其实际行为变化只有 `pwsh` 执行时允许省略 `description`（模型参数表仍要求）和前台命令超时转后台后的工具卡状态显示。审批卡与 AI 分析在没有 `description` 时不显示工具描述声明、也不把它当成事实；超时转后台的工具卡由 DSH 自带 UI 处理，本插件不依赖它的旧状态。
 
 ## 开发与测试
 
@@ -202,7 +205,7 @@ node --test test/*.test.mjs
 
 测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、带附件消息读回为草稿附件并追加到已有输入框草稿、`readFileAttachment` 流式读取、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、原生权限目录的自动审查选项/EXP 标签、旧默认权限迁移与不可用回退、Auto 预设原型补丁、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、机械检查规则（JS/PowerShell/Shell/Python）、模型/机械/指定模型与回退模式、Auto review 标题保持、审批分析设置校验与持久化、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 验证图片/文件消息回到输入框编辑及已有草稿保留，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
 
-当前单元测试 56 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。新增覆盖消息删除计划（回复只删助手/工具、用户消息删整轮且保留初始系统节点）、幂等标记与 `deleteMessage` 服务追加、输入框图片在目标前/后移动的纯函数、以及 Typert 和 Client 槽位挂载。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 57 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。覆盖消息删除计划（回复只删助手/工具、用户消息删整轮且保留初始系统节点）、幂等标记与 `deleteMessage` 服务追加、输入框图片在目标前/后移动的纯函数、以及 Typert 和 Client 槽位挂载；`0.3.0-rc.5` 下 `pwsh` 省略 `description` 的审批详情也有回归断言。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 

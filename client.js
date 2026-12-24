@@ -2475,7 +2475,23 @@ window.__ModuleLoader__.load({
       return event.isComposing !== true && event.keyCode !== 229
     }
 
-    function MacroManager({ t, useDocumentPortal, listMacros, saveMacro, deleteMacro, sendText, notify }) {
+    /** Match a typed macro name exactly; outer whitespace and an unfinished IME candidate are ignored. */
+    function findMacroForDraft(macros, draft) {
+      if (typeof draft !== 'string' || draft.trim() === '' || !Array.isArray(macros)) return undefined
+      const typed = draft.trim()
+      return macros.find(item => item !== null && typeof item === 'object'
+        && typeof item.name === 'string' && item.name.trim() === typed
+        && typeof item.text === 'string' && item.text.trim() !== '')
+    }
+
+    /** A plain, finished Enter press is the composer's normal send gesture (not Shift+Enter or Cmd/Ctrl+Enter). */
+    function isMacroTriggerEnter(event) {
+      if (event === null || typeof event !== 'object' || event.key !== 'Enter') return false
+      if (event.repeat === true || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false
+      return event.isComposing !== true && event.keyCode !== 229
+    }
+
+    function MacroManager({ t, useDocumentPortal, listMacros, saveMacro, deleteMacro, sendText, notify, readInput, setDraft }) {
       const [open, setOpen] = useState(false)
       const [items, setItems] = useState([])
       const [loading, setLoading] = useState(false)
@@ -2485,6 +2501,10 @@ window.__ModuleLoader__.load({
       const [form, setForm] = useState(EMPTY_MACRO_FORM)
       const triggerRef = useRef(null)
       const nameRef = useRef(null)
+      const macrosRef = useRef(items)
+      macrosRef.current = items
+      const loadedOnceRef = useRef(false)
+      const triggeringRef = useRef(false)
       const titleId = useId()
       const Portal = useDocumentPortal()
 
@@ -2496,18 +2516,21 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => {
-        if (!open) return undefined
+        if (!open && loadedOnceRef.current) return undefined
+        loadedOnceRef.current = true
         let alive = true
-        setLoading(true)
-        setError('')
+        if (open) {
+          setLoading(true)
+          setError('')
+        }
         listMacros().then(
           (result) => { if (alive) setItems(Array.isArray(result) ? result : []) },
           (failure) => {
             if (!alive) return
             console.warn('dsh-queue-reorder: macro list failed', failure)
-            setError(t('macro.listFailed'))
+            if (open) setError(t('macro.listFailed'))
           },
-        ).finally(() => { if (alive) setLoading(false) })
+        ).finally(() => { if (alive && open) setLoading(false) })
         return () => { alive = false }
       }, [open])
 
@@ -2522,6 +2545,66 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', handleKey, true)
         return () => { window.removeEventListener('keydown', handleKey, true) }
       }, [open, close])
+
+      const triggerMacro = useCallback(async (macro, originalDraft) => {
+        if (triggeringRef.current) return
+        triggeringRef.current = true
+        try {
+          setDraft('')
+          await sendText(macro.text)
+        } catch (failure) {
+          console.warn('dsh-queue-reorder: macro trigger failed', failure)
+          try {
+            const current = readInput()
+            if (current !== null && current !== undefined
+              && (current.draft ?? '') === '' && (current.attachmentIds?.length ?? 0) === 0) {
+              setDraft(originalDraft)
+            }
+          } catch (restoreFailure) {
+            console.warn('dsh-queue-reorder: restoring the typed macro name failed', restoreFailure)
+          }
+          notify('error', t('macro.sendFailed'))
+        } finally {
+          triggeringRef.current = false
+        }
+      }, [notify, readInput, sendText, setDraft, t])
+
+      // Typing a saved macro name in the composer and sending it (plain Enter or
+      // the send button) expands that name into the macro's instruction text.
+      useEffect(() => {
+        const triggerForCurrentDraft = (event) => {
+          const input = readInput()
+          if (input === null || input === undefined || input.phase !== 'plain'
+            || (input.attachmentIds?.length ?? 0) !== 0) return
+          const macro = findMacroForDraft(macrosRef.current, input.draft)
+          if (macro === undefined) return
+          event.preventDefault()
+          event.stopImmediatePropagation()
+          void triggerMacro(macro, input.draft)
+        }
+        const onKeyDown = (event) => {
+          if (!isMacroTriggerEnter(event)) return
+          const target = event.target
+          if (!(target instanceof Element) || target.closest('[data-composer-input]') === null) return
+          const card = target.closest('[data-composer-card]')
+          if (card === null || target.closest('[data-composer-composing]') !== null) return
+          if (card.querySelector('button[aria-haspopup="listbox"][aria-expanded="true"]') !== null) return
+          triggerForCurrentDraft(event)
+        }
+        const onClick = (event) => {
+          const target = event.target
+          if (!(target instanceof Element)) return
+          const button = target.closest('[data-composer-card] button[aria-busy]')
+          if (button === null || button.disabled === true || button.getAttribute('aria-busy') === 'true') return
+          triggerForCurrentDraft(event)
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        window.addEventListener('click', onClick, true)
+        return () => {
+          window.removeEventListener('keydown', onKeyDown, true)
+          window.removeEventListener('click', onClick, true)
+        }
+      }, [readInput, triggerMacro])
 
       const openDialog = () => {
         setForm(EMPTY_MACRO_FORM)
@@ -5042,12 +5125,15 @@ window.__ModuleLoader__.load({
             if (actx === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no scope`)
             const conversation = actx.get('conversation')
             if (conversation === undefined) throw new Error('queue-reorder: conversation service unavailable')
+            const input = conversation.input.for(actx)
             return {
               listMacros: async () => remoteValue(await queueRemote.listMacros(), 'list macros').items,
               saveMacro: async request => remoteValue(await queueRemote.saveMacro(request), 'save macro'),
               deleteMacro: async id => remoteValue(await queueRemote.deleteMacro({ id }), 'delete macro'),
               sendText: async (text) => { await conversation.send(text) },
-              notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
+              notify: (level, text) => { input.notify(level, text) },
+              readInput: () => input.state.getSnapshot(),
+              setDraft: (text) => { input.setDraft(text) },
             }
           },
         }, MacroManager))
@@ -5133,7 +5219,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, approvalCallRoot, reorderDraftAttachmentIds },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds },
     }
   },
 })

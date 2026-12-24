@@ -1,5 +1,24 @@
 # 验证记录
 
+## 1.7.0 追加：DSH 0.3.0-rc.5 兼容检查（2026-12-24）
+
+- 发布差异：官方仓库 compare `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 共 7 个提交，实质行为变更 2 个：`a4b3f482 fix(pwsh): accept an omitted description at execution while keeping the model schema strict`、`258e1bd9 fix(ui-tool): keep a shell result moved to a background job generic instead of reporting it as done`；其余为测试或发布提交。
+- 包差异：对相关依赖做源文件哈希比对，`dsh-client-ui-conversation`/`slots`/`primitives`/`context-menu`/`api-remotes`/`api-session-controller`/`dsh-permission-presets` 等的 `src` 无变化（`lib/client.js` 差异是 CSS module hash 等构建产物）；`pwsh` 执行层把 `description` 改为可选，但面向模型的 schema 仍是 `required: ['description','command']`；`dsh-client-ui-tool` 只改前台超时转后台结果的通用卡片显示。`dsh-app-boot` 的兼容检查使用 `semver.satisfies(..., { includePrerelease: true })`，本插件 `engines.dsh: ^0.3.0-rc.4` 对 rc.5 返回 true，无需放宽或收紧。
+- 适配：`pwsh` 无 `description` 时审批卡不显示 `approval.note`；AI 审批分析 prompt 把 `toolDescription`/`toolJustification` 标明为可选、可能为空的调用方声明，分析 payload 仍为空字符串；新增 `describeApprovalCall('pwsh', { command: 'Get-Date' })` 无/有 description 的回归断言。超时转后台的工具卡属于 DSH 自身 UI，本插件不读取该结果状态。
+- 隔离验证：从 npm 安装 `@deepseek-ai/dsh@0.3.0-rc.5` 到 `C:/Users/admin/AppData/Local/Temp/dsh-rc5-upgrade-20261224/install`；插件用 `git archive HEAD` 导出临时副本并覆盖本次改动；独立 `DSH_HOME=.../iso/home/.dsh`（`rc5test` 测试 profile，插件 junction 指向副本）、独立端口 60491、独立 headless Edge 1280×900；`DSH_INSTALL_DIR` 指向 rc.5；未使用或重启当前 Desktop（`127.0.0.1:62820`）。
+- 结果：rc.5 宿主启动日志无插件兼容警告；隔离 UI 中插件宏按钮存在，输入“提交测试”按 Enter 后页面出现 `RC5_MACRO_TRIGGERED 这是被触发的宏指令内容`，输入不存在的 `提交测试2` 仍按普通消息发出；浏览器控制台错误 0。单元测试 **57 / 57 通过**，`node --check client.js`/`index.js`/`typert.host.js` 通过。
+- 截图/证据：`artifacts/rc5-after-enter-trigger.png`、`artifacts/rc5-after-plain-name.png`、`artifacts/rc5-evidence.json`。
+- 范围：仅改 `index.js` 的审批分析 prompt 文案、`test/plugin.test.mjs`、README 与验证记录；未改变运行时协议或持久化格式。测试后已停止隔离宿主并清理临时目录。
+
+## 1.7.0：输入框输入宏名称即可触发宏（2026-12-24）
+
+- 需求：用户反馈保存了名为“提交测试”的流程宏，但在输入框输入“提交测试”并发送时没有触发宏。
+- 实现：Client 的 `MacroManager` 挂载时就加载 `listMacros()`（不再只等弹窗打开）；全局捕获输入框的正常发送手势（普通 Enter 或发送按钮点击），当草稿去除首尾空白后与某个宏名称完全一致、输入框无附件、处于 plain 阶段、未在输入法组词、命令菜单未打开时，清空草稿并调用现有 `conversation.send(macro.text)`，发送宏的指令内容而不是宏名。Shift+Enter、Cmd/Ctrl+Enter、长按重复 Enter 不触发；没有同名宏时按普通消息发送。发送失败会通知并仅在草稿仍为空时恢复输入的宏名。
+- **严格隔离环境**：在 `C:/Users/admin/AppData/Local/Temp/dsh-macro-iso-20261224/work` 用 `git archive HEAD` 导出副本并覆盖本次 4 个改动文件；独立 `DSH_HOME=.../home/.dsh`（复制 `headsubmit` 测试 profile，`dsh-queue-reorder` junction 指向该副本，独立 `macros.json`）、独立端口 `60481`、独立 headless Edge 159（Playwright 1280×900，独立用户目录）；未使用或重启当前 Desktop（`127.0.0.1:62820`）。
+- 单元测试（隔离副本与工作区一致）：`node test/plugin.test.mjs` **57 / 57 通过**；`node --check client.js`、`index.js`、`typert.host.js` 通过。新增 `findMacroForDraft` 的完全匹配/首尾空白/不匹配/空输入断言，`isMacroTriggerEnter` 的修饰键/IME/长按断言，以及 Client 注入的 `readInput`/`setDraft` 断言。
+- 真实隔离 UI：在不打开流程宏弹窗的情况下输入“提交测试”并普通 Enter：输入框清空，页面立即出现用户消息 `ISO_MACRO_TRIGGERED 这是被触发的宏指令内容`；隔离会话日志 `user/message` seq 8 就是这段宏指令内容，宏名本身未发出。再输入 `DEPLOY` 并点击发送按钮：日志 `user/message` seq 24 为 `ISO_DEPLOY_TRIGGERED`。输入不存在的 `提交测试2` 并 Enter：日志 seq 33 为普通消息 `提交测试2`。控制台错误 0，隔离宿主 stderr 为空。
+- 截图：`artifacts/macro-trigger-enter.png`、`artifacts/macro-trigger-click.png`、`artifacts/macro-trigger-literal-name.png`；步骤证据 `artifacts/macro-trigger-evidence.json`。
+- 范围说明：仅在隔离副本验证；当前 Desktop 尚未重载，需刷新/重载插件后才能加载 1.7.0。
 ## 1.6.0 追加：输入框已有图片拖动排序（2026-12-23）
 
 - 需求：在输入框输入或编辑消息时，已有图片缩略图不能拖动排序。

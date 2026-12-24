@@ -2193,8 +2193,15 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const releasedDrafts = []
   const addedDraftIds = []
   let focusCalls = 0
+  let composerDraft = ''
+  const composerDraftWrites = []
   const sessionInput = {
     notify() {},
+    state: { getSnapshot: () => ({ draft: composerDraft, attachmentIds: [], phase: 'plain' }) },
+    setDraft(text) {
+      composerDraft = text
+      composerDraftWrites.push(text)
+    },
     addAttachments(ids) {
       addedDraftIds.push(ids)
       return true
@@ -2662,6 +2669,12 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(deletedMacroRequest, { id: 'macro-1' })
   await macroInjected.sendText('hello')
   assert.deepEqual(sentTexts, ['hello'])
+  assert.equal(typeof macroInjected.readInput, 'function')
+  assert.equal(typeof macroInjected.setDraft, 'function')
+  assert.equal(macroInjected.readInput().draft, '')
+  macroInjected.setDraft('提交测试')
+  assert.equal(macroInjected.readInput().draft, '提交测试')
+  assert.deepEqual(composerDraftWrites, ['提交测试'])
   const searchInjected = searchRegistration.options.inject('session-1')
   assert.deepEqual(searchInjected.shortcutFlags, { currentFree: true, allShiftFree: false })
   const controller = new AbortController()
@@ -2707,6 +2720,15 @@ test('approval detail explains common non-command tools with concrete arguments'
   assert.equal(code.previewLabel, 'approval.preview.code')
   assert.equal(code.preview, 'console.log(1)')
 
+  // DSH 0.3.0-rc.5 accepts pwsh calls whose description is omitted at execution.
+  const pwsh = describe('pwsh', { command: 'Get-Date' })
+  assert.equal(pwsh.risk, 'low')
+  assert.match(pwsh.action, /approval\.bash\.title\.readonly/)
+  assert.equal(pwsh.preview, 'Get-Date')
+  assert.equal(pwsh.why, '')
+  const pwshWithDescription = describe('pwsh', { command: 'Get-Date', description: 'Check time' })
+  assert.match(pwshWithDescription.why, /approval\.note.*Check time/)
+
   const write = describe('write', { file_path: 'a.txt', content: 'hello' })
   assert.equal(write.previewLabel, 'approval.preview.newContent')
   assert.equal(write.preview, 'hello')
@@ -2742,6 +2764,42 @@ test('macro dialog Escape is ignored while an IME composition is active', async 
   assert.equal(shouldClose({ key: 'Enter', isComposing: true }), false)
   assert.equal(shouldClose({ key: 'a' }), false)
   assert.equal(shouldClose(null), false)
+})
+
+test('typed macro names expand only on an exact finished plain Enter press', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js?macro-by-name')
+  const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
+    assert.equal(name, 'react')
+    return { createElement() { return null } }
+  })
+  const { findMacroForDraft, isMacroTriggerEnter } = plugin.test
+  const macros = [
+    { id: 'm1', name: '提交测试', text: 'run the full test flow' },
+    { id: 'm2', name: 'deploy', text: 'deploy the branch' },
+  ]
+  assert.equal(findMacroForDraft(macros, '提交测试')?.id, 'm1')
+  assert.equal(findMacroForDraft(macros, '  提交测试\n')?.id, 'm1')
+  assert.equal(findMacroForDraft(macros, 'deploy')?.id, 'm2')
+  assert.equal(findMacroForDraft(macros, '提交'), undefined)
+  assert.equal(findMacroForDraft(macros, '提交测试 2'), undefined)
+  assert.equal(findMacroForDraft(macros, ''), undefined)
+  assert.equal(findMacroForDraft(macros, '   '), undefined)
+  assert.equal(findMacroForDraft(macros, '/提交测试'), undefined)
+  assert.equal(findMacroForDraft(null, '提交测试'), undefined)
+  assert.equal(findMacroForDraft([{ id: 'bad', name: 'bad', text: '   ' }], 'bad'), undefined)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter' }), true)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter', repeat: true }), false)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter', shiftKey: true }), false)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter', ctrlKey: true }), false)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter', metaKey: true }), false)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter', altKey: true }), false)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter', isComposing: true }), false)
+  assert.equal(isMacroTriggerEnter({ key: 'Enter', keyCode: 229 }), false)
+  assert.equal(isMacroTriggerEnter({ key: 'a' }), false)
+  assert.equal(isMacroTriggerEnter(null), false)
 })
 
 test('the double-Enter gate accepts only two consecutive plain Enter keydowns', async () => {
