@@ -13,6 +13,56 @@ window.__ModuleLoader__.load({
     const QUEUE_TEXT_FACTS = { collapseWhitespace: true, trimWhitespace: true }
     let searchOpenHandler = null
     let pendingSearchJump = null
+    // Shared with the ds-harness-remote fork. Keep the key, defaults and bounds
+    // byte-for-byte in sync with packages/plugin/src/remote-enhancements.ts.
+    const REMOTE_ENHANCEMENTS_STORAGE_KEY = 'dsh-better.remote-enhancements.v1'
+    const REMOTE_ENHANCEMENTS_CHANGED_EVENT = 'dsh-better:remote-enhancements-changed'
+    const REMOTE_ENHANCEMENTS_DEFAULTS = Object.freeze({
+      enabled: true,
+      multiHost: true,
+      maxVisibleHosts: 3,
+      prefetch: true,
+      prefetchSessions: 2,
+      compactHistory: true,
+      filterTools: true,
+      preconnect: true,
+      preconnectSeconds: 30,
+    })
+    function remoteEnhancementBoolean(value, fallback) {
+      return typeof value === 'boolean' ? value : fallback
+    }
+    function remoteEnhancementInteger(value, fallback, minimum, maximum) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+      return Math.max(minimum, Math.min(maximum, Math.round(value)))
+    }
+    function normalizeRemoteEnhancements(value) {
+      const source = value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}
+      return {
+        enabled: remoteEnhancementBoolean(source.enabled, REMOTE_ENHANCEMENTS_DEFAULTS.enabled),
+        multiHost: remoteEnhancementBoolean(source.multiHost, REMOTE_ENHANCEMENTS_DEFAULTS.multiHost),
+        maxVisibleHosts: remoteEnhancementInteger(source.maxVisibleHosts, REMOTE_ENHANCEMENTS_DEFAULTS.maxVisibleHosts, 1, 5),
+        prefetch: remoteEnhancementBoolean(source.prefetch, REMOTE_ENHANCEMENTS_DEFAULTS.prefetch),
+        prefetchSessions: remoteEnhancementInteger(source.prefetchSessions, REMOTE_ENHANCEMENTS_DEFAULTS.prefetchSessions, 1, 5),
+        compactHistory: remoteEnhancementBoolean(source.compactHistory, REMOTE_ENHANCEMENTS_DEFAULTS.compactHistory),
+        filterTools: remoteEnhancementBoolean(source.filterTools, REMOTE_ENHANCEMENTS_DEFAULTS.filterTools),
+        preconnect: remoteEnhancementBoolean(source.preconnect, REMOTE_ENHANCEMENTS_DEFAULTS.preconnect),
+        preconnectSeconds: remoteEnhancementInteger(source.preconnectSeconds, REMOTE_ENHANCEMENTS_DEFAULTS.preconnectSeconds, 10, 120),
+      }
+    }
+    function readRemoteEnhancementSettings(storage) {
+      let raw
+      try { raw = (storage === undefined ? globalThis.localStorage : storage)?.getItem(REMOTE_ENHANCEMENTS_STORAGE_KEY) } catch { raw = undefined }
+      if (typeof raw !== 'string') return { ...REMOTE_ENHANCEMENTS_DEFAULTS }
+      try { return normalizeRemoteEnhancements(JSON.parse(raw)) } catch { return { ...REMOTE_ENHANCEMENTS_DEFAULTS } }
+    }
+    function saveRemoteEnhancementSettings(value) {
+      const next = normalizeRemoteEnhancements(value)
+      globalThis.localStorage.setItem(REMOTE_ENHANCEMENTS_STORAGE_KEY, JSON.stringify(next))
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        try { window.dispatchEvent(new Event(REMOTE_ENHANCEMENTS_CHANGED_EVENT)) } catch { /* older WebViews */ }
+      }
+      return next
+    }
 
     const zh = {
       'queue.count': '{n} 条排队消息',
@@ -244,6 +294,31 @@ window.__ModuleLoader__.load({
       'queueSubmitSetting.saving': '保存中…',
       'queueSubmitSetting.retry': '重试',
       'queueSubmitSetting.switchLabel': '连按两次 Enter 提交队首',
+      'remoteEnhancement.title': 'Remote 多主机与加速',
+      'remoteEnhancement.description': '对 ds-harness-remote fork 的额外能力。默认开启，关闭后恢复原版行为。',
+      'remoteEnhancement.master': '启用 Remote 增强',
+      'remoteEnhancement.masterHint': '总开关，默认开启。关闭后不显示多主机条，也不预加载、不预连接、不精简历史。',
+      'remoteEnhancement.multiHost': '多远程主机标签条',
+      'remoteEnhancement.multiHostHint': '在本地与最多若干台在线远程主机之间直接切换。默认开启。',
+      'remoteEnhancement.maxVisibleHosts': '同时显示的最多远程主机',
+      'remoteEnhancement.maxVisibleHostsHint': '1–5 台，默认 3；多出的主机显示为 +N。',
+      'remoteEnhancement.prefetch': '预加载最近会话',
+      'remoteEnhancement.prefetchHint': '进入远程后，后台提前打开最近会话的尾部历史。默认开启。',
+      'remoteEnhancement.prefetchSessions': '预加载会话数量',
+      'remoteEnhancement.prefetchSessionsHint': '最近 1–5 个会话，默认 2。',
+      'remoteEnhancement.compactHistory': '精简远程历史',
+      'remoteEnhancement.compactHistoryHint': '启用上游精简历史协议，缩短长文本和旧工具输出。默认开启。',
+      'remoteEnhancement.filterTools': '过滤已成功的工具输出',
+      'remoteEnhancement.filterToolsHint': '仅精简历史时生效，默认开启。',
+      'remoteEnhancement.preconnect': '多主机后台预连接',
+      'remoteEnhancement.preconnectHint': '给当前在线的主机提前建立连接。默认开启。',
+      'remoteEnhancement.preconnectSeconds': '预连接刷新间隔',
+      'remoteEnhancement.preconnectSecondsHint': '10–120 秒，默认 30 秒。',
+      'remoteEnhancement.seconds': '{n} 秒',
+      'remoteEnhancement.restoreDefaults': '恢复默认值',
+      'remoteEnhancement.defaultsHint': '默认：总开关开启、最多 3 台主机、预加载 2 个会话、每 30 秒预连接。',
+      'remoteEnhancement.saveFailed': '保存 Remote 增强设置失败：{message}',
+      'remoteEnhancement.saved': '已保存',
       'approval.ai.label': '具体解读（AI）',
       'approval.ai.note': '由当前会话模型直接读取命令与脚本代码生成；不采信工具理由和脚本注释，仅供参考，请对照实际内容。',
       'approval.ai.line': '第 {line} 行',
@@ -516,6 +591,31 @@ window.__ModuleLoader__.load({
       'queueSubmitSetting.saving': 'Saving…',
       'queueSubmitSetting.retry': 'Retry',
       'queueSubmitSetting.switchLabel': 'Submit the first queued message with two Enter presses',
+      'remoteEnhancement.title': 'Remote hosts & speed-ups',
+      'remoteEnhancement.description': 'Additions for the ds-harness-remote fork. On by default; turn off to return to stock behavior.',
+      'remoteEnhancement.master': 'Enable Remote enhancements',
+      'remoteEnhancement.masterHint': 'Master switch, on by default. Off hides the host strip and disables warm-up, pre-connect and compact history.',
+      'remoteEnhancement.multiHost': 'Multi-host quick switch',
+      'remoteEnhancement.multiHostHint': 'Switch directly between this computer and up to several online remote Hosts. On by default.',
+      'remoteEnhancement.maxVisibleHosts': 'Maximum remote Hosts shown',
+      'remoteEnhancement.maxVisibleHostsHint': '1–5 Hosts, default 3. Extra Hosts are summarized as +N.',
+      'remoteEnhancement.prefetch': 'Prefetch recent sessions',
+      'remoteEnhancement.prefetchHint': 'After entering remote mode, open the tail history of recent sessions in the background. On by default.',
+      'remoteEnhancement.prefetchSessions': 'Sessions to prefetch',
+      'remoteEnhancement.prefetchSessionsHint': 'The most recent 1–5 sessions, default 2.',
+      'remoteEnhancement.compactHistory': 'Compact remote history',
+      'remoteEnhancement.compactHistoryHint': 'Use the upstream compact-history protocol for long text and old tool output. On by default.',
+      'remoteEnhancement.filterTools': 'Filter successful tool output',
+      'remoteEnhancement.filterToolsHint': 'Only applies with compact history. On by default.',
+      'remoteEnhancement.preconnect': 'Pre-connect online Hosts',
+      'remoteEnhancement.preconnectHint': 'Warm connections to online Hosts in the background. On by default.',
+      'remoteEnhancement.preconnectSeconds': 'Pre-connect refresh interval',
+      'remoteEnhancement.preconnectSecondsHint': '10–120 seconds, default 30.',
+      'remoteEnhancement.seconds': '{n} s',
+      'remoteEnhancement.restoreDefaults': 'Restore defaults',
+      'remoteEnhancement.defaultsHint': 'Defaults: enabled, up to 3 Hosts, prefetch 2 sessions, pre-connect every 30 s.',
+      'remoteEnhancement.saveFailed': 'Could not save Remote enhancement settings: {message}',
+      'remoteEnhancement.saved': 'Saved',
       'approval.ai.label': 'Concrete explanation (AI)',
       'approval.ai.note': 'Generated by the session model from the command and script code; it ignores the caller’s reason and script comments. A hint only — check the evidence below.',
       'approval.ai.line': 'Line {line}',
@@ -4354,11 +4454,100 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function RemoteEnhancementControl({ t }) {
+      const [settings, setSettings] = useState(() => readRemoteEnhancementSettings())
+      const [saveError, setSaveError] = useState('')
+      const idPrefix = useId()
+      const update = useCallback((patch) => {
+        try {
+          const next = saveRemoteEnhancementSettings({ ...settings, ...patch })
+          setSettings(next)
+          setSaveError('')
+        } catch (failure) {
+          setSaveError(errorMessageOf(failure))
+        }
+      }, [settings])
+      const restore = useCallback(() => {
+        try {
+          const next = saveRemoteEnhancementSettings(REMOTE_ENHANCEMENTS_DEFAULTS)
+          setSettings(next)
+          setSaveError('')
+        } catch (failure) {
+          setSaveError(errorMessageOf(failure))
+        }
+      }, [])
+      const row = (key, title, hint, control) => h('div', { className: pc.row, key },
+        h('div', { className: pc.text },
+          h('div', { className: pc.title }, title),
+          h('p', { className: pc.desc }, hint),
+        ),
+        control,
+      )
+      const toggle = (key, title, hint, inactive = false) => {
+        const id = `${idPrefix}-${key}`
+        return row(key, title, hint, h('label', { className: arc.settingSwitch, htmlFor: id },
+          h('input', {
+            id,
+            type: 'checkbox',
+            role: 'switch',
+            checked: settings[key] === true,
+            disabled: inactive,
+            'aria-label': title,
+            onChange(event) { update({ [key]: event.currentTarget.checked }) },
+          }),
+          h('span', null, settings[key] === true ? t('queueSubmitSetting.on') : t('queueSubmitSetting.off')),
+        ))
+      }
+      const select = (key, title, hint, values, inactive = false) => {
+        const id = `${idPrefix}-${key}`
+        return row(key, title, hint, h('select', {
+          id,
+          value: settings[key],
+          disabled: inactive,
+          'aria-label': title,
+          style: { minWidth: '112px', padding: '4px 6px', borderRadius: '6px', color: 'inherit', background: 'transparent', border: '1px solid var(--dsw-alias-border-l1)' },
+          onChange(event) { update({ [key]: Number(event.currentTarget.value) }) },
+        }, values.map(value => h('option', { key: value, value },
+          key === 'preconnectSeconds' ? t('remoteEnhancement.seconds', { n: value }) : String(value),
+        ))))
+      }
+      const numberChoices = [1, 2, 3, 4, 5]
+      const secondChoices = [10, 20, 30, 45, 60, 90, 120]
+      return h(React.Fragment, null, h('style', null, CSS),
+        h('div', { 'data-remote-enhancements': '1' },
+          h('div', { className: pc.row },
+            h('div', { className: pc.text },
+              h('div', { className: pc.title }, t('remoteEnhancement.title')),
+              h('p', { className: pc.desc }, t('remoteEnhancement.description')),
+            ),
+            h('div', { className: arc.settingSwitch },
+              h('span', null, t('remoteEnhancement.defaultsHint')),
+            ),
+          ),
+          toggle('enabled', t('remoteEnhancement.master'), t('remoteEnhancement.masterHint')),
+          toggle('multiHost', t('remoteEnhancement.multiHost'), t('remoteEnhancement.multiHostHint'), !settings.enabled),
+          select('maxVisibleHosts', t('remoteEnhancement.maxVisibleHosts'), t('remoteEnhancement.maxVisibleHostsHint'), numberChoices, !settings.enabled || !settings.multiHost),
+          toggle('prefetch', t('remoteEnhancement.prefetch'), t('remoteEnhancement.prefetchHint'), !settings.enabled),
+          select('prefetchSessions', t('remoteEnhancement.prefetchSessions'), t('remoteEnhancement.prefetchSessionsHint'), numberChoices, !settings.enabled || !settings.prefetch),
+          toggle('compactHistory', t('remoteEnhancement.compactHistory'), t('remoteEnhancement.compactHistoryHint'), !settings.enabled),
+          toggle('filterTools', t('remoteEnhancement.filterTools'), t('remoteEnhancement.filterToolsHint'), !settings.enabled || !settings.compactHistory),
+          toggle('preconnect', t('remoteEnhancement.preconnect'), t('remoteEnhancement.preconnectHint'), !settings.enabled),
+          select('preconnectSeconds', t('remoteEnhancement.preconnectSeconds'), t('remoteEnhancement.preconnectSecondsHint'), secondChoices, !settings.enabled || !settings.preconnect),
+          h('div', { className: pc.row },
+            h('div', { className: pc.text }, h('p', { className: pc.desc }, t('remoteEnhancement.defaultsHint'))),
+            h('button', { type: 'button', className: pc.button, onClick: restore }, t('remoteEnhancement.restoreDefaults')),
+          ),
+          saveError === '' ? null : h('p', { className: `${pc.error} ${pc.inlineError}`, role: 'alert' }, t('remoteEnhancement.saveFailed', { message: saveError })),
+        ),
+      )
+    }
+
     function QueueReorderBundleConfig(props) {
       return h(React.Fragment, null,
         h(ApprovalReviewControl, props),
         h(ApprovalAnalysisControl, props),
         h(QueueSubmitControl, props),
+        h(RemoteEnhancementControl, props),
       )
     }
 
@@ -5043,6 +5232,12 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: approvalReviewInjected,
         }, ApprovalAnalysisControl))
+        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+          name: 'settings.general.group.display.item',
+          id: 'queue-reorder-remote-enhancements',
+          order: 5,
+          locale: NS,
+        }, RemoteEnhancementControl))
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
           key: PACKAGE,
@@ -5219,7 +5414,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY },
     }
   },
 })

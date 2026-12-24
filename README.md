@@ -191,12 +191,33 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
 3. **实际发送顺序**：排序通过 SessionInput 公开的 `removeAttachment` / `addAttachments` 更新同一份 `attachmentIds`（在同一事件内原子替换，不会释放浏览器预览对象）。因此输入框草稿、图片预览、移除按钮和发送给模型的附件块使用同一个顺序；文字草稿、光标、错误提示和 Upload/Lightbox 逻辑不变。
 4. 实现不替换 DSH 的附件组件：`conversation.input.dock` 注册一个只负责交互的小组件，给当前会话输入框的缩略图添加 `draggable` 和 `data-queue-reorder-image-id`，用原生 HTML5 拖放事件计算新顺序并调用 Client 的 `reorderDraftImages`。提交中（adjudicating/submitting/sending）不可排序；失败会提示“图片排序失败，请重试。”。
 
+## 14. Remote 多主机与加速（配合 fork，可选）
+
+配合本仓库配套的 `ds-harness-remote` fork（`feature/multi-remote-fast`）使用。图形配置在 **设置 → 通用 → 会话偏好 → Remote 多主机与加速**，也出现在 **插件 → DSH 增强** 的详情配置里。默认全部开启，可随时用总开关关闭恢复原版行为。
+
+| 能力 | 默认值 | 可选范围 | 说明 |
+| --- | --- | --- | --- |
+| Remote 增强总开关 | 开 | 开/关 | 关闭后不显示多主机条，也不预加载、不预连接、不精简历史。 |
+| 多远程主机标签条 | 开 | 开/关 | 侧栏底部同时显示本机与最多 N 台在线远程主机，点击标签切换；当前仍只有一个活跃 Harness 目标。 |
+| 同时显示的最多远程主机 | 3 | 1–5 | 多出的在线主机显示为 `+N`。 |
+| 预加载最近会话 | 开 | 开/关 | Remote 连接后保留最近会话的尾部历史引用，点击时复用已下载的数据。 |
+| 预加载会话数量 | 2 | 1–5 | 默认为最近 2 个会话。 |
+| 精简远程历史 | 开 | 开/关 | 调 `remote.history.configure` 的精简模式（128 KiB 预算、长字段截到 512 字）。 |
+| 过滤已成功的工具输出 | 开 | 开/关 | 仅精简历史开启时生效。 |
+| 多主机后台预连接 | 开 | 开/关 | 为当前在线的远程主机预先建好 P2P 连接，配合 45 秒空闲池。 |
+| 预连接刷新间隔 | 30 秒 | 10–120 秒 | 到达间隔前重新预热，避免切换时重新握手。 |
+
+设置保存在该客户端浏览器的 `localStorage`（`dsh-better.remote-enhancements.v1`），通过 `storage` 事件跨窗口同步。图形设置、默认值和边界校验都在这套 DSH 增强插件里；fork 只读取同一份设置执行。
+
+调研过程、源码依据和实测数字见 [REMOTE-IMPROVEMENTS.md](REMOTE-IMPROVEMENTS.md)。
+
 ## 兼容性
+
+Remote 模式下本地/远端互斥、缺少历史预加载的源码核对和实测见 [REMOTE-IMPROVEMENTS.md](REMOTE-IMPROVEMENTS.md)（2026-12-24，仅调研，尚未实现）。
 
 针对 DSH `0.3.0-rc.4` 的 `conversation.input.dock`/`conversation.input.left`/`conversation.approval.detail` 槽位、`approval/request` 事件、`ctx.remote.$mount`、Typert Host 清单、`sessionQuery` 与会话日志事件编写。声明的最低版本为 `^0.3.0-rc.4`，该范围同时接受 `0.3.0-rc.5`（DSH 的版本检查启用 `includePrerelease`）。
 
 已适配 DSH `0.3.0-rc.5`：其实际行为变化只有 `pwsh` 执行时允许省略 `description`（模型参数表仍要求）和前台命令超时转后台后的工具卡状态显示。审批卡与 AI 分析在没有 `description` 时不显示工具描述声明、也不把它当成事实；超时转后台的工具卡由 DSH 自带 UI 处理，本插件不依赖它的旧状态。
-
 ## 开发与测试
 
 ```sh

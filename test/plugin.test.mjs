@@ -2472,7 +2472,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(menuActions[0].label, 'queueReorder:workspaceModel.menu')
   assert.equal(typeof menuActions[0].run, 'function')
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
-    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
+    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
     'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.input.dock', 'conversation.approval.detail',
   ])
@@ -2480,6 +2480,8 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const approvalSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-review')
   const approvalAnalysisRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-analysis')
   const queueSubmitSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-queue-submit')
+  const remoteEnhancementRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-remote-enhancements')
+  assert.equal(remoteEnhancementRegistration.options.order, 5)
   const bundleConfigRegistration = slotRegistrations.find(entry => entry.options.name === 'plugins.bundle.config')
   const queueRegistration = slotRegistrations.find(entry => entry.options.id === 'queue')
   const macroRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.input.left')
@@ -2890,4 +2892,27 @@ test('approval review resolves PTC dispatch arguments for nested call ids', asyn
   const result = await handler(request, async () => 'delegated')
   assert.equal(result, 'delegated')
   assert.deepEqual(seen, { name: 'pwsh', argsRaw: JSON.stringify(events[1].data.arguments) })
+})
+
+test('Remote enhancement settings have defaults, clamp numbers and fall back on corrupt storage', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js?remote-enhancements')
+  const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
+    assert.equal(name, 'react')
+    return new Proxy({ createElement() { return null } }, { get(target, property) { return property in target ? target[property] : () => {} } })
+  })
+  const { normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY } = plugin.test
+  assert.equal(REMOTE_ENHANCEMENTS_STORAGE_KEY, 'dsh-better.remote-enhancements.v1')
+  assert.deepEqual(REMOTE_ENHANCEMENTS_DEFAULTS, {
+    enabled: true, multiHost: true, maxVisibleHosts: 3, prefetch: true, prefetchSessions: 2,
+    compactHistory: true, filterTools: true, preconnect: true, preconnectSeconds: 30,
+  })
+  assert.deepEqual(normalizeRemoteEnhancements({ enabled: false, maxVisibleHosts: 99, prefetchSessions: 0, preconnectSeconds: 2, filterTools: false }), {
+    enabled: false, multiHost: true, maxVisibleHosts: 5, prefetch: true, prefetchSessions: 1,
+    compactHistory: true, filterTools: false, preconnect: true, preconnectSeconds: 10,
+  })
+  assert.deepEqual(readRemoteEnhancementSettings({ getItem() { return '{bad json' } }), REMOTE_ENHANCEMENTS_DEFAULTS)
+  assert.deepEqual(readRemoteEnhancementSettings({ getItem() { return null } }), REMOTE_ENHANCEMENTS_DEFAULTS)
 })
