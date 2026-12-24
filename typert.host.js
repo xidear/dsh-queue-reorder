@@ -961,6 +961,57 @@ export const QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR = Object.freeze({
   result: macroResultCodec('QueueSubmitSettings'),
 })
 
+const remoteDeploymentResultCodec = macroResultCodec('RemoteDeployment')
+
+const remoteDeploymentConfigRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#RemoteDeploymentConfigRequest',
+  description: 'Server domain, port, SSH login/key and optional DSH URL for the MMDB Remote deployment.',
+  create: () => ({ parse: value => value }),
+  jsonSchema: { type: 'object' },
+})
+
+export const REMOTE_DEPLOYMENT_GET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getRemoteDeployment`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getRemoteDeployment',
+  description: 'Read the saved MMDB Remote server settings and the latest deployment status (including its QR SVG and APK URL).',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: remoteDeploymentResultCodec,
+})
+
+export const REMOTE_DEPLOYMENT_SAVE_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/setRemoteDeploymentConfig`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'setRemoteDeploymentConfig',
+  description: 'Persist the MMDB Remote server information entered in the DSH 增强 settings panel.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Server domain, port, SSH account/key and optional DSH URL.',
+    wire: 'request',
+    source: 'json',
+    codec: remoteDeploymentConfigRequestCodec,
+    strictCodec: remoteDeploymentConfigRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: remoteDeploymentResultCodec,
+})
+
+export const REMOTE_DEPLOYMENT_START_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/deployRemoteDeployment`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'deployRemoteDeployment',
+  description: 'One-click deploy or update: build the APK with the server URL baked in, upload the download site over SSH, and start its systemd user service.',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: remoteDeploymentResultCodec,
+})
+
 export function createApprovalAnalysisRequestSchema() {
   return {
     parse(value) {
@@ -1116,8 +1167,9 @@ export const TYPERT = {
       APPROVAL_ANALYSIS_GET_DESCRIPTOR,
       QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR,
       QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR,
-      QUEUE_DELETE_MESSAGE_DESCRIPTOR,
-    ]
+      QUEUE_DELETE_MESSAGE_DESCRIPTOR,      REMOTE_DEPLOYMENT_GET_DESCRIPTOR,
+      REMOTE_DEPLOYMENT_SAVE_DESCRIPTOR,
+      REMOTE_DEPLOYMENT_START_DESCRIPTOR,    ]
   },
   model: { services: [], events: [], objects: [] },
 }

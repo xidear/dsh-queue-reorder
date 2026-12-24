@@ -31,7 +31,7 @@ DSH 增强插件：排队消息双向拖动排序（带平滑动画）、队列�
 3. 空闲、刚点过 Stop 或重启后仍有排队消息：队首会开启一个新回合；剩余项会暂时让出队首位置并在队首被领取后原样放回，所以第一个步骤只领取队首，不会误把第二条一起带进本轮。
 4. 手势只作用于真实获得焦点的空输入框（无文字、无附件、非输入法组词、无修饰键、非长按重复），且要求至少有一条 Host 已确认的排队消息；“发送中…”本地回显本身不会触发。命令菜单打开时仍由原生菜单处理 `Enter`。
 5. 原生 `Cmd/Ctrl+Enter` 行为不变（运行中把所有排队消息一起插话发送）。队列下方不再显示说明文字。
-6. 在 **设置 → 通用设置 → 连按两次 Enter 提交队首**（或 **插件 → DSH 增强** 详情页）可打开/关闭该手势，默认开启；关闭后连按两次 `Enter` 不再提交队首。状态保存在 `$DSH_HOME/better-tools/queue-submit.json`。
+6. 在 **设置 → DSH 增强 → 输入与队列 → 连按两次 Enter 提交队首**（插件详情页现在也显示同一个 DSH 增强面板）可打开/关闭该手势，默认开启；关闭后连按两次 `Enter` 不再提交队首。状态保存在 `$DSH_HOME/better-tools/queue-submit.json`。
 
 底层新增 Host `queueReorder/submitFirst` 方法（请求体仅 `{ sessionId }`）：在 Host 侧原子读取 `next-turn` 队首、移出并立即提交，不依赖客户端猜测队首 ID。开关通过 `queueReorder/getQueueSubmitSettings` / `setQueueSubmitSettings` 读取与保存。
 
@@ -147,12 +147,12 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
    - 系统提示要求模型只以**可执行代码**为证据，把工具 `justification` / `description` 当作可能撒谎的声明：必须指出代码实际读/写了哪些路径、递归删除/覆盖/改权限等具体动作；若声明与代码不符，在“要注意”里直接指出；还要给出 2–6 步执行过程、读取与改动清单、`file:line + 实际代码 + 含义` 的证据、`low/medium/high` 严重度与置信度。
    - 审阅卡顶部先显示“具体解读（AI）”、一句实际行为总结、与理由不一致的“要注意”、执行步骤、读取/改动清单和带行号的代码依据；成功后不再显示“可能写入或删除文件、也可能访问网络”这类通用句子，并把实际命令原文放在解读下方。模型只读代码、不执行命令；解读由当前会话的 provider/model 生成（`ctx.llm.stream`，默认 60 秒超时，额外消耗一次模型调用，不写入会话日志），失败或超时时自动退回上面的规则版审阅卡，不阻塞审批。
 4. **两种分析模式与图形化配置**（借鉴 OpenCodeReview 的“模型分析 / 机械检查”思路）：
-   - 打开 **设置 → 通用 → 会话偏好 → 审批分析方式**（或 **插件 → DSH 增强** 详情页）配置，无需手改文件。
+   - 打开 **设置 → DSH 增强 → 审批与自动审查 → 审批分析方式**配置，无需手改文件。
    - **模型分析**：模型来源可选 **当前会话模型**（默认，跟随会话的 provider/model）或 **指定模型**（服务商、模型两个下拉框，选项来自 DSH 已配置的服务商目录）。指定模型未选完整、或模型不可用/超时/调用失败时，自动退回本地机械检查。无论哪种模型模式，卡片还会展示机械检查的发现。
    - **机械检查（本地规则）**：不调用模型，直接对剥离注释后的代码运行内置规则，给出问题、严重度、`文件 · 第 N 行` 和实际代码行。内置规则包括：读取本机 `.git-credentials` 等凭据、凭据经网络发往外部服务、依赖 `process.env.USERPROFILE` 等 Windows 专有变量、`readFileSync` 未捕获错误、忽略 POST/PUT/PATCH/DELETE 返回值、源码写死 token；`rm -rf $VAR` 未加引号、`rm -rf /|~|$HOME`、`curl … | sh`、`sudo`、`chmod 777`；PowerShell `Remove-Item -Recurse $HOME`、`Invoke-Expression`、ACL/DACL 修改；Python `shutil.rmtree(~)`、`subprocess(shell=True)`、`eval/exec`；以及“理由声称只读/不修改，但代码实际有删除、写入、权限或网络副作用”的矛盾检查。
    - 配置保存在 `$DSH_HOME/better-tools/approval-review.json` 的 `reviewMode`（`model`/`rules`）、`reviewModelSource`（`session`/`custom`）、`reviewProvider`、`reviewModel` 字段中，下一次审批生效；只有旧 `autoAllowReadOnly` 字段的文件自动沿用默认分析配置。机械规则只覆盖内置模式，模型也可能误判，所以两种模式都展示代码依据供核对。
 5. **只读插件列表自动放行一次**：`plugin_manager` 的 `list_plugins`、`list_bundles`、`list_version_exemptions` 只读动作如果是在走沙箱升权审批（`reason` 为 `escalate sandbox to ...`），且对应 `tool/call` 也是 `plugin_manager`，Host 前置监听直接返回 `allowed-once`，不再弹无意义的卡片。仍然经过 `ctx.approval.request`：日志照旧写 `approval/asked` + `approval/decided`（`allowed-once`），`approval` 策略 `never` 仍先于监听器拒绝。Auto review 的 `ask` 不匹配 `escalate sandbox to`，因此不被自动放行。
-   - 开关：打开 **设置 → 通用 → 会话偏好 → 只读插件列表自动放行**（或 **插件 → DSH 增强** 详情页）即可看到当前有效状态并切换；默认开启。关闭后只读列表仍会显示上面的增强审阅卡。
+   - 开关：打开 **设置 → DSH 增强 → 审批与自动审查 → 只读插件列表自动放行**即可看到当前有效状态并切换；默认开启。关闭后只读列表仍会显示上面的增强审阅卡。
    - 也可以直接改 `$DSH_HOME/better-tools/approval-review.json`：`{"autoAllowReadOnly": false}` 关闭。每次审批时读取，改后立即生效、无需重启。文件不存在时默认开启；文件存在但内容损坏或字段不是布尔值时**保守关闭**（不自动放行，下一次审批直接显示审阅卡）。
 6. **保留原生回答语义**：不替换 `conversation.approval.card` Factory，保留原来的“拒绝 / 允许一次”、`Enter` 允许、`Esc` 拒绝、一次性授权、按钮禁用与竞态处理（仍由原生 UI 拥有）；插件只渲染详情，不参与作答。
 
@@ -193,7 +193,7 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
 
 ## 14. Remote 多主机与加速（配合 fork，可选）
 
-配合本仓库配套的 `ds-harness-remote` fork（`feature/multi-remote-fast`）使用。图形配置在 **设置 → 通用 → 会话偏好 → Remote 多主机与加速**，也出现在 **插件 → DSH 增强** 的详情配置里。默认全部开启，可随时用总开关关闭恢复原版行为。
+配合本仓库配套的 `ds-harness-remote` fork（`feature/multi-remote-fast`）使用。图形配置在 **设置 → DSH 增强 → Remote 多主机与加速**。默认全部开启，可随时用总开关关闭恢复原版行为。
 
 | 能力 | 默认值 | 可选范围 | 说明 |
 | --- | --- | --- | --- |
@@ -210,6 +210,41 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
 设置保存在该客户端浏览器的 `localStorage`（`dsh-better.remote-enhancements.v1`），通过 `storage` 事件跨窗口同步。图形设置、默认值和边界校验都在这套 DSH 增强插件里；fork 只读取同一份设置执行。
 
 调研过程、源码依据和实测数字见 [REMOTE-IMPROVEMENTS.md](REMOTE-IMPROVEMENTS.md)。
+
+## 13. DSH 增强面板与 MMDB Remote 一键部署
+
+设置界面的左侧导航现在有一个单独的 **DSH 增强** 分区（插件详情页也显示同一个面板）。以前散落在 **设置 → 通用 → 会话偏好** 里的本插件选项（审批与自动审查、审批分析、连按两次 Enter 提交队首、Remote 多主机与加速）都搬进了这个面板；原生设置条目不再被本插件占用。原生“会话默认权限”下拉框里的 **自动审查 (EXP)** 选项仍由本插件注入（第 9 节），因为那是 DSH 原生的权限选择器。
+
+### MMDB Remote
+
+**设置 → DSH 增强 → 远程访问** 里填写服务器信息，然后点 **一键部署 / 更新服务端**：
+
+| 字段 | 说明 |
+| --- | --- |
+| 域名 | 手机可访问的公网域名/主机，不带 `http://`、端口或路径 |
+| 预期端口 | 新部署的下载站监听端口，默认 `19393` |
+| SSH 主机（可选） | SSH 实际连的主机；留空用域名（两者可以不同） |
+| SSH 账号 | 登录服务器的用户名 |
+| SSH 端口 | 默认 22 |
+| SSH 证书（私钥路径，可选） | 留空用 `~/.ssh/id_ed25519`；支持 `~/` 开头 |
+| DSH 网页地址（可选） | 填了以后下载页会多一个“打开 DSH”按钮 |
+
+部署流程（Host 进程执行，全部经本机 SSH 命令）：
+
+1. 用 Android SDK 的 aapt2/javac/d8/apksigner 现场构建一个极小的 WebView APK（包名 `cn.binnarui.mmdbremote`，minSdk 26，targetSdk 35），**把服务器地址 `http://<域名>:<端口>/` 写死在 APK 的 `START_URL` 里**，所以安装后直接打开就是该服务器的页面，不用再填服务器。
+2. 生成 `index.html`（下载页，内嵌 SVG 二维码和 APK 下载按钮）、`qr.svg`、`app-info.json`、Python 下载站 `server.py`，连同 APK 一起打包。
+3. 经 SSH 把包解到服务器的 `~/.local/share/mmdb-remote/`，写 `~/.config/systemd/user/mmdb-remote.service` 并 `enable` + `restart`（用户级 systemd）。
+4. 远端 `curl http://127.0.0.1:<端口>/health` 就绪后，本机再访问 `http://<域名>:<端口>/health` 复核；成功后设置面板显示下载页地址、二维码、APK 下载链接与部署日志。
+
+下载站（`remote-assets/server.py`，只依赖 Python 3 标准库）监听 `::`（IPv6 双栈，失败回退 0.0.0.0），路由：`/`（下载页）、`/app.apk`、`/qr.svg`、`/app-info.json`、`/health`。HTTP 明文；需要 HTTPS 时请在它前面加反代。
+
+状态保存在 `$DSH_HOME/better-tools/remote-deployment.json`（配置 + 最近一次部署的 URL、二维码 SVG、APK SHA-256/大小、日志）。部署由 Typert 方法 `getRemoteDeployment` / `setRemoteDeploymentConfig` / `deployRemoteDeployment` 提供；前端轮询 `getRemoteDeployment` 显示步骤进度。
+
+本机前置条件：SSH 能免密登录目标机（BatchMode，密钥或 ssh-agent）、`ssh`/`tar`/`curl`、Java 21 的 `javac`、Android SDK（`ANDROID_HOME`，或 `/opt/homebrew/share/android-commandlinetools` / `~/Library/Android/sdk`）。服务器前置条件：`python3`、`systemctl --user`、已启用 linger（否则退出登录后服务会停）。APK 用仓库里的 `remote-assets/mmdb-remote-keystore.p12` 签名（调试证书，口令 `mmdbremote`）。
+
+**已做并验证（2026-12-25）**：以 `proxy.tangpande.cn:19393`、SSH 账号 `xidear`（`~/.ssh/id_ed25519`）实际走完一次一键部署：APK 12707 字节、签名校验通过、`classes.dex` 里有 `http://proxy.tangpande.cn:19393/`；下载页 200、`/health` 返回 ok、`/app.apk` 的 SHA-256 与部署结果一致；远端 `mmdb-remote.service` 为 `enabled` + `active`。**已在 emulator-5556 上验证**：安装并启动 APK（标题“DSH 增强远程”），用 localhost 版测试 APK + `adb reverse` 实际渲染出下载页的二维码和下载按钮（该模拟器 DNS 当时不解析 `proxy.tangpande.cn`，未测域名直连）。**未验证**：真机扫码、HTTPS 反代、服务器重启后的自启。
+
+旧 `ds-harness-remote`（Desktop profile 插件、`~/.dsh/ds-harness-remote` 状态、proxy-cf 上的旧 server/gateway）已于 2026-12-25 清理；备份在 `~/.dsh/backups/ds-harness-remote-state-20261225.tar.gz` 与服务器 `/home/xidear/dsh-remote-backup-20261225.tar.gz`。
 
 ## 兼容性
 

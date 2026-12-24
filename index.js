@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { runMechanicalChecks } from './approval-mechanical.js'
+import { createRemoteDeploymentManager } from './remote-deploy.js'
 
 const SERVICE_KEY = 'queueReorder'
 // Cordis uses this global symbol to recognise services whose methods read the
@@ -854,6 +855,7 @@ export function createQueueReorderService(ctx, options = {}) {
   const workspaceModelsFile = options.workspaceModelsFile ?? defaultWorkspaceModelsFile()
   const approvalReviewFile = options.approvalReviewFile ?? defaultApprovalReviewFile()
   const queueSubmitFile = options.queueSubmitFile ?? defaultQueueSubmitFile()
+  const remoteDeployment = options.remoteDeployment ?? createRemoteDeploymentManager(options.remoteDeploymentOptions)
   const approvalAnalyses = options.approvalAnalyses ?? new Map()
   let macrosCache
   let macroQueue = Promise.resolve()
@@ -1369,6 +1371,16 @@ export function createQueueReorderService(ctx, options = {}) {
         await rename(temporary, queueSubmitFile)
         return { enabled: request.enabled }
       })
+    },
+    getRemoteDeployment() {
+      return remoteDeployment.getState()
+    },
+    async setRemoteDeploymentConfig(request, signal) {
+      signal?.throwIfAborted?.()
+      return remoteDeployment.saveConfig(request)
+    },
+    deployRemoteDeployment() {
+      return remoteDeployment.startDeploy()
     },
     getApprovalAnalysis(request) {
       assertApprovalAnalysisRequest(request)

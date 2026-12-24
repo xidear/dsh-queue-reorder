@@ -1,3 +1,5 @@
+> 2026-12-25：旧 ds-harness-remote（Desktop profile 插件、状态、proxy-cf 上的旧 server/gateway）已清理；新 MMDB Remote 一键部署见 README 第 13 节。
+
 # Remote 模式的改进空间
 
 2026-12-24 调研，同日实现首版。DSH Desktop `0.3.0-rc.5`，上游 `ds-harness-remote` `0.6.12`（当时 npm 最新版）已 fork 到 `0.6.13` 基线，改动在本地 `~/projects/ds-harness-remote` 的 `feature/multi-remote-fast` 分支。

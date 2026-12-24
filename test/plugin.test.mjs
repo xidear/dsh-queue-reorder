@@ -2357,6 +2357,9 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
       queueSubmitEnabled = request.enabled
       return { ok: true, value: { enabled: request.enabled } }
     },
+    getRemoteDeployment: async () => ({ ok: true, value: { config: { domain: 'example.com', port: 19393, sshHost: '', sshUser: 'xidear', sshPort: 22, sshKeyPath: '', dshUrl: '' }, status: { phase: 'idle', step: '', startedAt: null, finishedAt: null, url: '', qrSvg: '', apkSha256: '', apkSize: 0, error: '', log: '' } } }),
+    setRemoteDeploymentConfig: async (request) => ({ ok: true, value: { config: request, status: { phase: 'idle' } } }),
+    deployRemoteDeployment: async () => ({ ok: true, value: { phase: 'running', step: '准备部署' } }),
     steer: async (request) => {
       steeredRequest = request
       return { ok: true, value: { accepted: true } }
@@ -2389,7 +2392,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
     'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
     'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment', 'getApprovalAnalysis',
-    'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage',
+    'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage', 'deleteMessage',
   ])
   assert.equal(mounted.descriptors[0].service, 'queueReorder')
   assert.equal(mounted.descriptors[0].method, 'move')
@@ -2472,25 +2475,19 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(menuActions[0].label, 'queueReorder:workspaceModel.menu')
   assert.equal(typeof menuActions[0].run, 'function')
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
-    'shell.overlay', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'settings.general.group.display.item', 'plugins.bundle.config',
+    'shell.overlay', 'settings.section', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
     'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.input.dock', 'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
-  const approvalSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-review')
-  const approvalAnalysisRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-approval-analysis')
-  const queueSubmitSettingRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-queue-submit')
-  const remoteEnhancementRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-remote-enhancements')
-  assert.equal(remoteEnhancementRegistration.options.order, 5)
+  const betterSectionRegistration = slotRegistrations.find(entry => entry.options.id === 'dsh-better')
   const bundleConfigRegistration = slotRegistrations.find(entry => entry.options.name === 'plugins.bundle.config')
   const queueRegistration = slotRegistrations.find(entry => entry.options.id === 'queue')
   const macroRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.input.left')
   const searchRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search')
   const triggerRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search-trigger')
   const approvalDetailRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.approval.detail')
-  assert.ok(approvalSettingRegistration)
-  assert.ok(approvalAnalysisRegistration)
-  assert.ok(queueSubmitSettingRegistration)
+  assert.ok(betterSectionRegistration)
   assert.ok(bundleConfigRegistration)
   assert.ok(queueRegistration)
   assert.ok(macroRegistration)
@@ -2525,36 +2522,30 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(typeof bundleConfigInjected.loadApprovalReviewSettings, 'function')
   assert.equal(typeof bundleConfigInjected.loadQueueSubmitSettings, 'function')
   assert.equal(typeof bundleConfigInjected.saveQueueSubmitSettings, 'function')
-  assert.equal(approvalSettingRegistration.options.name, 'settings.general.group.display.item')
-  assert.equal(approvalSettingRegistration.options.order, 2)
-  assert.equal(approvalSettingRegistration.options.locale, 'queueReorder')
-  assert.equal(typeof approvalSettingRegistration.component, 'function')
-  const approvalSettingInjected = approvalSettingRegistration.options.inject()
-  const loadedApprovalSettings = await approvalSettingInjected.loadApprovalReviewSettings()
+  assert.equal(betterSectionRegistration.options.name, 'settings.section')
+  assert.equal(betterSectionRegistration.options.order, 8)
+  assert.equal(betterSectionRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof betterSectionRegistration.component, 'function')
+  assert.equal(betterSectionRegistration.options.label(), 'queueReorder:dshBetter.nav')
+  const betterSectionInjected = betterSectionRegistration.options.inject()
+  const loadedApprovalSettings = await betterSectionInjected.loadApprovalReviewSettings()
   assert.equal(loadedApprovalSettings.autoAllowReadOnly, true)
   assert.equal(loadedApprovalSettings.reviewMode, 'model')
   assert.equal(loadedApprovalSettings.catalog.groups.length, 1)
-  assert.equal((await approvalSettingInjected.saveApprovalReviewSettings(false)).autoAllowReadOnly, false)
+  assert.equal((await betterSectionInjected.saveApprovalReviewSettings(false)).autoAllowReadOnly, false)
   assert.deepEqual(savedApprovalReviewRequest, { autoAllowReadOnly: false })
-  assert.equal(approvalAnalysisRegistration.options.name, 'settings.general.group.display.item')
-  assert.equal(approvalAnalysisRegistration.options.order, 4)
-  assert.equal(approvalAnalysisRegistration.options.locale, 'queueReorder')
-  assert.equal(typeof approvalAnalysisRegistration.component, 'function')
-  const approvalAnalysisInjected = approvalAnalysisRegistration.options.inject()
-  assert.equal(typeof approvalAnalysisInjected.saveApprovalReviewAnalysis, 'function')
-  assert.equal((await approvalAnalysisInjected.saveApprovalReviewAnalysis({ reviewMode: 'rules' })).reviewMode, 'rules')
+  assert.equal(typeof betterSectionInjected.saveApprovalReviewAnalysis, 'function')
+  assert.equal((await betterSectionInjected.saveApprovalReviewAnalysis({ reviewMode: 'rules' })).reviewMode, 'rules')
   assert.deepEqual(savedApprovalReviewRequest, { reviewMode: 'rules' })
-  assert.equal(queueSubmitSettingRegistration.options.name, 'settings.general.group.display.item')
-  assert.equal(queueSubmitSettingRegistration.options.order, 3)
-  assert.equal(queueSubmitSettingRegistration.options.locale, 'queueReorder')
-  assert.equal(typeof queueSubmitSettingRegistration.component, 'function')
-  const queueSubmitSettingInjected = queueSubmitSettingRegistration.options.inject()
-  assert.deepEqual(await queueSubmitSettingInjected.loadQueueSubmitSettings(), { enabled: true })
-  assert.deepEqual(await queueSubmitSettingInjected.saveQueueSubmitSettings(false), { enabled: false })
+  assert.deepEqual(await betterSectionInjected.loadQueueSubmitSettings(), { enabled: true })
+  assert.deepEqual(await betterSectionInjected.saveQueueSubmitSettings(false), { enabled: false })
   assert.deepEqual(savedQueueSubmitRequest, { enabled: false })
   assert.equal(queueRegistration.options.inject('session-toggle').isSubmitFirstEnabled(), false)
-  assert.deepEqual(await queueSubmitSettingInjected.loadQueueSubmitSettings(), { enabled: false })
-  assert.deepEqual(await queueSubmitSettingInjected.saveQueueSubmitSettings(true), { enabled: true })
+  assert.deepEqual(await betterSectionInjected.loadQueueSubmitSettings(), { enabled: false })
+  assert.deepEqual(await betterSectionInjected.saveQueueSubmitSettings(true), { enabled: true })
+  assert.deepEqual(await betterSectionInjected.loadRemoteDeployment().then(value => value.config.domain), 'example.com')
+  assert.deepEqual(await betterSectionInjected.saveRemoteDeployment({ ...(await betterSectionInjected.loadRemoteDeployment()).config }), { config: { domain: 'example.com', port: 19393, sshHost: '', sshUser: 'xidear', sshPort: 22, sshKeyPath: '', dshUrl: '' }, status: { phase: 'idle' } })
+  assert.equal((await betterSectionInjected.deployRemoteDeployment()).phase, 'running')
   assert.equal(queueRegistration.options.id, 'queue')
   assert.equal(queueRegistration.options.order, 20)
   assert.equal(queueRegistration.options.priority, -1)
@@ -2916,3 +2907,87 @@ test('Remote enhancement settings have defaults, clamp numbers and fall back on 
   assert.deepEqual(readRemoteEnhancementSettings({ getItem() { return '{bad json' } }), REMOTE_ENHANCEMENTS_DEFAULTS)
   assert.deepEqual(readRemoteEnhancementSettings({ getItem() { return null } }), REMOTE_ENHANCEMENTS_DEFAULTS)
 })
+
+test('remote deployment config validates, clamps ports and persists', async (t) => {
+  const remote = await import('../remote-deploy.js')
+  const dir = await mkdtemp(join(tmpdir(), 'mmdb-remote-config-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  assert.deepEqual(remote.normalizeRemoteDeploymentConfig({}), remote.remoteDeploymentDefaults())
+  assert.equal(remote.normalizeRemoteDeploymentConfig({ domain: 'Example.com ', port: '19394', sshUser: 'me' }).port, 19394)
+  assert.equal(remote.normalizeRemoteDeploymentConfig({ domain: 'example.com', sshKeyPath: '' }).sshKeyPath, '')
+  assert.throws(() => remote.normalizeRemoteDeploymentConfig({ domain: 'http://x' }), TypeError)
+  assert.throws(() => remote.normalizeRemoteDeploymentConfig({ port: 0 }), TypeError)
+  assert.throws(() => remote.normalizeRemoteDeploymentConfig({ sshUser: 'a b' }), TypeError)
+  assert.throws(() => remote.normalizeRemoteDeploymentConfig({ unknown: 1 }), TypeError)
+  assert.deepEqual(remote.remoteDeploymentProblems(remote.normalizeRemoteDeploymentConfig({})), ['请填写域名', '请填写 SSH 账号'])
+  assert.equal(remote.remoteDeploymentUrl({ domain: 'example.com', port: 19393 }), 'http://example.com:19393/')
+  assert.ok(remote.remoteQrSvg('http://example.com:19393/').startsWith('<svg'))
+  const file = join(dir, 'remote.json')
+  const manager = remote.createRemoteDeploymentManager({ file, runner: async () => ({ code: 0, stdout: '', stderr: '' }), buildApk: async () => ({ sha256: 'x', size: 1 }) })
+  assert.equal(manager.getState().status.phase, 'idle')
+  const saved = await manager.saveConfig({ domain: 'example.com', port: 19394, sshUser: 'me' })
+  assert.equal(saved.config.domain, 'example.com')
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).config.sshUser, 'me')
+  await manager.saveConfig({})
+  assert.throws(() => manager.startDeploy(), /无法部署/)
+})
+
+test('remote deployment manager builds, deploys and records QR/APK state', async (t) => {
+  const remote = await import('../remote-deploy.js')
+  const dir = await mkdtemp(join(tmpdir(), 'mmdb-remote-deploy-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const sshCalls = []
+  let builtUrl = ''
+  const runner = async (cmd, args, options = {}) => {
+    if (cmd === 'ssh') { sshCalls.push(args); return { code: 0, stdout: '{"status":"ok"}', stderr: '' } }
+    if (cmd === '/usr/bin/curl') return { code: 0, stdout: '{"status":"ok"}', stderr: '' }
+    return remote.runCommand(cmd, args, options)
+  }
+  const manager = remote.createRemoteDeploymentManager({
+    file: join(dir, 'remote.json'),
+    runner,
+    buildApk: async ({ serverUrl, outFile }) => { builtUrl = serverUrl; await writeFile(outFile, 'fake-apk-bytes'); return { sha256: 'a'.repeat(64), size: 13 } },
+  })
+  await manager.saveConfig({ domain: 'example.com', port: 19393, sshUser: 'me' })
+  const started = manager.startDeploy()
+  assert.equal(started.phase, 'running')
+  assert.equal(manager.startDeploy().phase, 'running')
+  await manager.getJob()
+  const state = manager.getState()
+  assert.equal(state.status.phase, 'success')
+  assert.equal(state.status.url, 'http://example.com:19393/')
+  assert.equal(builtUrl, 'http://example.com:19393/')
+  assert.ok(state.status.qrSvg.includes('<svg'))
+  assert.equal(state.status.apkSha256, 'a'.repeat(64))
+  assert.equal(state.status.reachable, true)
+  assert.ok(sshCalls.some(args => String(args[args.length - 1]).includes('tar -xzf -')))
+  assert.ok(sshCalls.some(args => args.includes('bash -s')))
+  assert.ok(sshCalls.some(args => String(args[args.length - 1]).includes('curl -fsS http://127.0.0.1:19393/health')))
+  assert.match(state.status.log, /部署/)
+  const reloaded = remote.createRemoteDeploymentManager({ file: join(dir, 'remote.json') })
+  assert.equal(reloaded.getState().status.phase, 'success')
+  assert.equal(reloaded.getState().status.url, 'http://example.com:19393/')
+  const page = remote.renderRemotePage({ url: state.status.url, qrSvg: state.status.qrSvg, apkSha256: 'a'.repeat(64), apkSize: 13000, builtAt: 'now', dshUrl: 'https://dsh.example.com' })
+  assert.ok(page.includes('href="app.apk"'))
+  assert.ok(page.includes('https://dsh.example.com'))
+  assert.ok(page.includes(state.status.qrSvg))
+})
+
+test('remote deployment manager records a failing deployment without throwing', async (t) => {
+  const remote = await import('../remote-deploy.js')
+  const dir = await mkdtemp(join(tmpdir(), 'mmdb-remote-fail-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const manager = remote.createRemoteDeploymentManager({
+    file: join(dir, 'remote.json'),
+    runner: async (cmd, args, options = {}) => cmd === '/usr/bin/tar' ? remote.runCommand(cmd, args, options) : { code: 1, stdout: '', stderr: 'permission denied' },
+    buildApk: async ({ outFile }) => { await writeFile(outFile, 'x'); return { sha256: 'b'.repeat(64), size: 1 } },
+  })
+  await manager.saveConfig({ domain: 'example.com', sshUser: 'me' })
+  manager.startDeploy()
+  await manager.getJob()
+  const state = manager.getState()
+  assert.equal(state.status.phase, 'error')
+  assert.match(state.status.error, /SSH 命令失败/)
+  assert.ok(state.status.finishedAt > 0)
+})
+

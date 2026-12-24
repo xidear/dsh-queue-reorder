@@ -359,6 +359,44 @@ window.__ModuleLoader__.load({
       'approval.ai.confidence.medium': '把握一般',
       'approval.ai.confidence.low': '把握有限',
       'approval.ai.loading': '正在阅读脚本代码并解读这条命令…',
+      'dshBetter.nav': 'DSH 增强',
+      'dshBetter.title': 'DSH 增强',
+      'dshBetter.subtitle': 'make my dsh better 添加的全部选项都在这个面板里，不混入系统设置。',
+      'dshBetter.section.approval': '审批与自动审查',
+      'dshBetter.section.input': '输入与队列',
+      'dshBetter.section.remote': '远程访问',
+      'dshBetter.section.remoteEnhance': 'Remote 多主机与加速（配套 ds-harness-remote）',
+      'remoteDeploy.title': 'MMDB Remote · 一键部署',
+      'remoteDeploy.description': '填写服务器信息，一键部署或更新下载站；部署后在这里生成二维码，扫码打开页面下载 APK。APK 内置服务器地址，无需再次填写。',
+      'remoteDeploy.domain': '域名',
+      'remoteDeploy.domainHint': '公网域名或主机，不带 http:// 和端口',
+      'remoteDeploy.port': '预期端口',
+      'remoteDeploy.sshHost': 'SSH 主机（可选）',
+      'remoteDeploy.sshHostHint': '默认与域名相同',
+      'remoteDeploy.sshUser': 'SSH 账号',
+      'remoteDeploy.sshPort': 'SSH 端口',
+      'remoteDeploy.sshKeyPath': 'SSH 证书（私钥路径，可选）',
+      'remoteDeploy.sshKeyPathHint': '留空用 ~/.ssh/id_ed25519',
+      'remoteDeploy.dshUrl': 'DSH 网页地址（可选）',
+      'remoteDeploy.dshUrlHint': '填了会在下载页显示“打开 DSH”按钮',
+      'remoteDeploy.save': '保存服务器信息',
+      'remoteDeploy.saving': '保存中…',
+      'remoteDeploy.deploy': '一键部署 / 更新服务端',
+      'remoteDeploy.deploying': '部署中…',
+      'remoteDeploy.saved': '服务器信息已保存',
+      'remoteDeploy.saveFailed': '保存失败：{message}',
+      'remoteDeploy.startFailed': '部署失败：{message}',
+      'remoteDeploy.loadFailed': '读取远程设置失败：{message}',
+      'remoteDeploy.loading': '正在读取远程设置…',
+      'remoteDeploy.step': '当前步骤：{step}',
+      'remoteDeploy.done': '部署完成',
+      'remoteDeploy.failed': '部署失败：{message}',
+      'remoteDeploy.url': '下载页',
+      'remoteDeploy.qrAlt': '下载页二维码',
+      'remoteDeploy.downloadApk': '下载 APK',
+      'remoteDeploy.log': '部署日志',
+      'remoteDeploy.unreachable': '远端服务已启动，但本机打不开下载页：请检查域名解析、防火墙和端口放行。',
+      'remoteDeploy.required': '请先填写域名和 SSH 账号',
     }
 
     const en = {
@@ -656,6 +694,44 @@ window.__ModuleLoader__.load({
       'approval.ai.confidence.medium': 'Medium confidence',
       'approval.ai.confidence.low': 'Low confidence',
       'approval.ai.loading': 'Reading the script code and explaining this command…',
+      'dshBetter.nav': 'DSH Better',
+      'dshBetter.title': 'DSH Better',
+      'dshBetter.subtitle': 'Everything make my dsh better adds lives in this one panel, separate from the system settings.',
+      'dshBetter.section.approval': 'Approvals & auto review',
+      'dshBetter.section.input': 'Input & queue',
+      'dshBetter.section.remote': 'Remote access',
+      'dshBetter.section.remoteEnhance': 'Remote multi-host & speed-ups (with ds-harness-remote)',
+      'remoteDeploy.title': 'MMDB Remote · one-click deploy',
+      'remoteDeploy.description': 'Fill in the server, then deploy or update the download site. The page and QR code are generated here; scan to open the page and download the APK. The server URL is baked into the APK, so nothing needs typing after install.',
+      'remoteDeploy.domain': 'Domain',
+      'remoteDeploy.domainHint': 'Public host name, without http:// or port',
+      'remoteDeploy.port': 'Public port',
+      'remoteDeploy.sshHost': 'SSH host (optional)',
+      'remoteDeploy.sshHostHint': 'Defaults to the domain',
+      'remoteDeploy.sshUser': 'SSH account',
+      'remoteDeploy.sshPort': 'SSH port',
+      'remoteDeploy.sshKeyPath': 'SSH key path (optional)',
+      'remoteDeploy.sshKeyPathHint': 'Defaults to ~/.ssh/id_ed25519',
+      'remoteDeploy.dshUrl': 'DSH web URL (optional)',
+      'remoteDeploy.dshUrlHint': 'Adds an Open DSH button on the download page',
+      'remoteDeploy.save': 'Save server info',
+      'remoteDeploy.saving': 'Saving…',
+      'remoteDeploy.deploy': 'Deploy / update server',
+      'remoteDeploy.deploying': 'Deploying…',
+      'remoteDeploy.saved': 'Server info saved',
+      'remoteDeploy.saveFailed': 'Could not save: {message}',
+      'remoteDeploy.startFailed': 'Deployment failed: {message}',
+      'remoteDeploy.loadFailed': 'Could not read remote settings: {message}',
+      'remoteDeploy.loading': 'Loading remote settings…',
+      'remoteDeploy.step': 'Current step: {step}',
+      'remoteDeploy.done': 'Deployment complete',
+      'remoteDeploy.failed': 'Deployment failed: {message}',
+      'remoteDeploy.url': 'Download page',
+      'remoteDeploy.qrAlt': 'Download page QR code',
+      'remoteDeploy.downloadApk': 'Download APK',
+      'remoteDeploy.log': 'Deployment log',
+      'remoteDeploy.unreachable': 'The remote service is up but this machine cannot open the page: check DNS, firewall and the port.',
+      'remoteDeploy.required': 'Fill in the domain and SSH account first',
     }
 
     const CSS = `
@@ -1522,6 +1598,13 @@ window.__ModuleLoader__.load({
       },
     }
     const approvalAnalysisResultCodec = macroResultCodec('ApprovalAnalysis')
+    const remoteDeploymentResultCodec = macroResultCodec('RemoteDeployment')
+    const remoteDeploymentConfigCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#RemoteDeploymentConfigRequest',
+      create: () => ({ parse: value => value }),
+      jsonSchema: { type: 'object' },
+    }
     const REMOTE_CONTRIBUTION = {
       package: PACKAGE,
       descriptors: [{
@@ -1789,6 +1872,40 @@ window.__ModuleLoader__.load({
         }],
         cancellation: { parameter: 'signal' },
         result: messageDeleteResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/getRemoteDeployment`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'getRemoteDeployment',
+        description: 'Read the saved MMDB Remote server settings and the latest deployment status.',
+        invocation: { kind: 'direct' },
+        parameters: [],
+        result: remoteDeploymentResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/setRemoteDeploymentConfig`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'setRemoteDeploymentConfig',
+        description: 'Persist the MMDB Remote server information.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: remoteDeploymentConfigCodec,
+          strictCodec: remoteDeploymentConfigCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: remoteDeploymentResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/deployRemoteDeployment`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'deployRemoteDeployment',
+        description: 'One-click deploy or update the MMDB Remote download site and APK.',
+        invocation: { kind: 'direct' },
+        parameters: [],
+        result: remoteDeploymentResultCodec,
       }],
     }
 
@@ -4542,14 +4659,234 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QueueReorderBundleConfig(props) {
-      return h(React.Fragment, null,
-        h(ApprovalReviewControl, props),
-        h(ApprovalAnalysisControl, props),
-        h(QueueSubmitControl, props),
-        h(RemoteEnhancementControl, props),
+    const rc = {
+      head: 'dsh-queue-reorder-remoteHead',
+      title: 'dsh-queue-reorder-remoteTitle',
+      desc: 'dsh-queue-reorder-remoteDesc',
+      grid: 'dsh-queue-reorder-remoteGrid',
+      field: 'dsh-queue-reorder-remoteField',
+      label: 'dsh-queue-reorder-remoteLabel',
+      input: 'dsh-queue-reorder-remoteInput',
+      hint: 'dsh-queue-reorder-remoteHint',
+      actions: 'dsh-queue-reorder-remoteActions',
+      button: 'dsh-queue-reorder-remoteButton',
+      primary: 'dsh-queue-reorder-remoteButtonPrimary',
+      status: 'dsh-queue-reorder-remoteStatus',
+      error: 'dsh-queue-reorder-remoteError',
+      result: 'dsh-queue-reorder-remoteResult',
+      qr: 'dsh-queue-reorder-remoteQr',
+      link: 'dsh-queue-reorder-remoteLink',
+      log: 'dsh-queue-reorder-remoteLog',
+      details: 'dsh-queue-reorder-remoteDetails',
+    }
+    const BETTER_PANEL_CSS = [
+      '.dsh-queue-reorder-betterPanel{display:flex;flex-direction:column;gap:16px;max-width:880px;padding:4px 0 32px;}',
+      '.dsh-queue-reorder-betterHeader{display:flex;flex-direction:column;gap:4px;}',
+      '.dsh-queue-reorder-betterTitle{margin:0;font-size:20px;font-weight:600;line-height:28px;color:var(--dsw-alias-label-primary);}',
+      '.dsh-queue-reorder-betterSubtitle{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-betterCard{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);padding:4px 16px 8px;background:var(--dsw-alias-bg-base);}',
+      '.dsh-queue-reorder-betterCardTitle{margin:12px 0 0;font-size:13px;font-weight:600;color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteHead{display:flex;flex-direction:column;gap:2px;padding-top:10px;}',
+      '.dsh-queue-reorder-remoteTitle{margin:0;font-size:14px;font-weight:600;color:var(--dsw-alias-label-primary);}',
+      '.dsh-queue-reorder-remoteDesc{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 12px;padding:12px 0 4px;}',
+      '.dsh-queue-reorder-remoteField{display:flex;flex-direction:column;gap:4px;min-width:0;}',
+      '.dsh-queue-reorder-remoteLabel{font-size:12px;color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteInput{box-sizing:border-box;width:100%;height:34px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font-size:13px;}',
+      '.dsh-queue-reorder-remoteInput:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px;}',
+      '.dsh-queue-reorder-remoteHint{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteActions{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0 4px;}',
+      '.dsh-queue-reorder-remoteButton{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 14px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font-size:13px;cursor:pointer;}',
+      '.dsh-queue-reorder-remoteButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}',
+      '.dsh-queue-reorder-remoteButton:disabled{cursor:default;opacity:.45;}',
+      '.dsh-queue-reorder-remoteButtonPrimary{border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-state-business-primary);color:#fff;}',
+      '.dsh-queue-reorder-remoteStatus{margin:6px 0;font-size:12px;color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteError{margin:6px 0;font-size:12px;color:var(--dsw-alias-state-error-primary);white-space:pre-wrap;}',
+      '.dsh-queue-reorder-remoteResult{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:12px 0;padding:12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);}',
+      '.dsh-queue-reorder-remoteQr{flex:none;width:180px;height:180px;background:#fff;border-radius:8px;padding:4px;}',
+      '.dsh-queue-reorder-remoteQr svg{display:block;width:100%;height:100%;}',
+      '.dsh-queue-reorder-remoteLink{color:var(--dsw-alias-state-business-primary);word-break:break-all;}',
+      '.dsh-queue-reorder-remoteLog{max-height:200px;overflow:auto;margin:6px 0 10px;padding:8px 10px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);font-size:11px;line-height:16px;white-space:pre-wrap;color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteDetails{margin-top:6px;}',
+    ].join('\n')
+
+    function RemoteDeploymentControl(props) {
+      const t = props.t
+      const loadRemoteDeployment = props.loadRemoteDeployment
+      const saveRemoteDeployment = props.saveRemoteDeployment
+      const deployRemoteDeployment = props.deployRemoteDeployment
+      const [config, setConfig] = useState(null)
+      const [status, setStatus] = useState(null)
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [busy, setBusy] = useState('')
+      const idPrefix = useId()
+      const loadRef = useRef(loadRemoteDeployment)
+      loadRef.current = loadRemoteDeployment
+
+      useEffect(() => {
+        let alive = true
+        Promise.resolve(loadRef.current()).then(
+          (value) => { if (alive) { setConfig(value.config); setStatus(value.status) } },
+          (failure) => { if (alive) setError(errorMessageOf(failure)) },
+        )
+        return () => { alive = false }
+      }, [])
+
+      useEffect(() => {
+        if (status === null || status.phase !== 'running') return undefined
+        let alive = true
+        const timer = setTimeout(() => {
+          Promise.resolve(loadRef.current()).then(
+            (value) => { if (alive) setStatus(value.status) },
+            () => {},
+          )
+        }, 1000)
+        return () => { alive = false; clearTimeout(timer) }
+      }, [status])
+
+      if (config === null) {
+        return h('p', { className: rc.status },
+          error === '' ? t('remoteDeploy.loading') : t('remoteDeploy.loadFailed', { message: error }),
+        )
+      }
+
+      const running = status !== null && status.phase === 'running'
+      const updateField = (key, value) => setConfig(previous => ({ ...previous, [key]: value }))
+      const field = (key, label, hint, extra = {}) => {
+        const id = idPrefix + '-' + key
+        return h('div', { className: rc.field, key },
+          h('label', { className: rc.label, htmlFor: id }, label),
+          h('input', {
+            id,
+            className: rc.input,
+            type: 'text',
+            value: config[key],
+            inputMode: extra.numeric ? 'numeric' : undefined,
+            placeholder: extra.placeholder || '',
+            'aria-describedby': hint ? id + '-hint' : undefined,
+            onChange: (event) => updateField(key, event.currentTarget.value),
+          }),
+          hint ? h('span', { id: id + '-hint', className: rc.hint }, hint) : null,
+        )
+      }
+      const save = async () => {
+        if (busy !== '') return
+        setBusy('save')
+        setNotice('')
+        setError('')
+        try {
+          const result = await saveRemoteDeployment(config)
+          setConfig(result.config)
+          setStatus(result.status)
+          setNotice(t('remoteDeploy.saved'))
+        } catch (failure) {
+          setError(errorMessageOf(failure))
+        } finally {
+          setBusy('')
+        }
+      }
+      const deploy = async () => {
+        if (busy !== '') return
+        setBusy('deploy')
+        setNotice('')
+        setError('')
+        try {
+          const saved = await saveRemoteDeployment(config)
+          setConfig(saved.config)
+          const started = await deployRemoteDeployment()
+          setStatus(started)
+        } catch (failure) {
+          setError(errorMessageOf(failure))
+        } finally {
+          setBusy('')
+        }
+      }
+      const succeeded = status !== null && status.phase === 'success' && status.url
+      const successBlock = succeeded
+        ? h('div', { className: rc.result, 'data-remote-result': '1' },
+            h('div', { className: rc.qr },
+              h('div', { role: 'img', 'aria-label': t('remoteDeploy.qrAlt'), dangerouslySetInnerHTML: { __html: status.qrSvg } }),
+            ),
+            h('div', null,
+              h('p', { className: rc.status }, t('remoteDeploy.done')),
+              h('p', null, t('remoteDeploy.url') + ': ',
+                h('a', { className: rc.link, href: status.url, target: '_blank', rel: 'noreferrer' }, status.url),
+              ),
+              h('p', null, h('a', { className: rc.link, href: status.url + 'app.apk' }, t('remoteDeploy.downloadApk'))),
+              status.reachable === false ? h('p', { className: rc.error }, t('remoteDeploy.unreachable')) : null,
+            ),
+          )
+        : null
+
+      return h('div', { className: 'dsh-queue-reorder-remoteDeploy', 'data-remote-deployment': '1' },
+        h('div', { className: rc.head },
+          h('div', { className: rc.title }, t('remoteDeploy.title')),
+          h('p', { className: rc.desc }, t('remoteDeploy.description')),
+        ),
+        h('div', { className: rc.grid },
+          field('domain', t('remoteDeploy.domain'), t('remoteDeploy.domainHint'), { placeholder: 'example.com' }),
+          field('port', t('remoteDeploy.port'), '', { numeric: true, placeholder: '19393' }),
+          field('sshHost', t('remoteDeploy.sshHost'), t('remoteDeploy.sshHostHint')),
+          field('sshUser', t('remoteDeploy.sshUser'), '', { placeholder: 'xidear' }),
+          field('sshPort', t('remoteDeploy.sshPort'), '', { numeric: true, placeholder: '22' }),
+          field('sshKeyPath', t('remoteDeploy.sshKeyPath'), t('remoteDeploy.sshKeyPathHint'), { placeholder: '~/.ssh/id_ed25519' }),
+          field('dshUrl', t('remoteDeploy.dshUrl'), t('remoteDeploy.dshUrlHint'), { placeholder: 'https://example.com:8443' }),
+        ),
+        h('div', { className: rc.actions },
+          h('button', { type: 'button', className: rc.button, disabled: busy !== '', onClick: () => { void save() } },
+            busy === 'save' ? t('remoteDeploy.saving') : t('remoteDeploy.save')),
+          h('button', { type: 'button', className: rc.button + ' ' + rc.primary, disabled: busy !== '' || running, onClick: () => { void deploy() } },
+            running || busy === 'deploy' ? t('remoteDeploy.deploying') : t('remoteDeploy.deploy')),
+        ),
+        notice !== '' ? h('p', { className: rc.status, role: 'status' }, notice) : null,
+        error !== '' ? h('p', { className: rc.error, role: 'alert' }, error) : null,
+        running ? h('p', { className: rc.status, role: 'status' }, t('remoteDeploy.step', { step: status.step || '' })) : null,
+        status !== null && status.phase === 'error'
+          ? h('p', { className: rc.error, role: 'alert' }, t('remoteDeploy.failed', { message: status.error || '' }))
+          : null,
+        successBlock,
+        status !== null && status.log
+          ? h('details', { className: rc.details },
+              h('summary', null, t('remoteDeploy.log')),
+              h('pre', { className: rc.log }, status.log),
+            )
+          : null,
       )
     }
+
+    function DshBetterPanel(props) {
+      const t = props.t
+      return h('div', { className: 'dsh-queue-reorder-betterPanel', 'data-dsh-better-panel': '1' },
+        h('style', null, CSS + '\n' + BETTER_PANEL_CSS),
+        h('header', { className: 'dsh-queue-reorder-betterHeader' },
+          h('h1', { className: 'dsh-queue-reorder-betterTitle' }, t('dshBetter.title')),
+          h('p', { className: 'dsh-queue-reorder-betterSubtitle' }, t('dshBetter.subtitle')),
+        ),
+        h('section', { className: 'dsh-queue-reorder-betterCard', 'data-mmdb-card': 'approval' },
+          h('h2', { className: 'dsh-queue-reorder-betterCardTitle' }, t('dshBetter.section.approval')),
+          h(ApprovalReviewControl, props),
+          h(ApprovalAnalysisControl, props),
+        ),
+        h('section', { className: 'dsh-queue-reorder-betterCard', 'data-mmdb-card': 'input' },
+          h('h2', { className: 'dsh-queue-reorder-betterCardTitle' }, t('dshBetter.section.input')),
+          h(QueueSubmitControl, props),
+        ),
+        h('section', { className: 'dsh-queue-reorder-betterCard', 'data-mmdb-card': 'remote' },
+          h('h2', { className: 'dsh-queue-reorder-betterCardTitle' }, t('dshBetter.section.remote')),
+          h(RemoteDeploymentControl, props),
+        ),
+        h('section', { className: 'dsh-queue-reorder-betterCard', 'data-mmdb-card': 'remote-enhancements' },
+          h('h2', { className: 'dsh-queue-reorder-betterCardTitle' }, t('dshBetter.section.remoteEnhance')),
+          h(RemoteEnhancementControl, props),
+        ),
+      )
+    }
+
+    function QueueReorderBundleConfig(props) {
+      return h(DshBetterPanel, props)
+    }
+
 
     function ApprovalReviewDetail({ callId, sessionId, useChat, t, loadApprovalAnalysis }) {
       const toolName = useChat(snapshot => {
@@ -5179,7 +5516,13 @@ window.__ModuleLoader__.load({
             return settings
           },
         })
-        const bundleConfigInjected = () => ({ ...approvalReviewInjected(), ...queueSubmitInjected() })
+        const remoteDeploymentInjected = () => ({
+          loadRemoteDeployment: async () => remoteValue(await queueRemote.getRemoteDeployment(), 'load remote deployment'),
+          saveRemoteDeployment: async config => remoteValue(await queueRemote.setRemoteDeploymentConfig(config), 'save remote deployment'),
+          deployRemoteDeployment: async () => remoteValue(await queueRemote.deployRemoteDeployment(), 'deploy remote deployment'),
+        })
+        const dshBetterSettingsInjected = () => ({ ...approvalReviewInjected(), ...queueSubmitInjected(), ...remoteDeploymentInjected() })
+        const bundleConfigInjected = dshBetterSettingsInjected
         const workspaceModelInjected = () => ({
           loadWorkspaceModel: async workspaceId => remoteValue(
             await queueRemote.getWorkspaceDefaultModel({ workspaceId }),
@@ -5211,33 +5554,14 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: workspaceModelInjected,
         }, WorkspaceModelDialog))
-        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
-          name: 'settings.general.group.display.item',
-          id: 'queue-reorder-approval-review',
-          order: 2,
+        ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: 'dsh-better',
+          order: 8,
+          label: () => ctx.locale.bind(NS)('dshBetter.nav'),
           locale: NS,
-          inject: approvalReviewInjected,
-        }, ApprovalReviewControl))
-        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
-          name: 'settings.general.group.display.item',
-          id: 'queue-reorder-queue-submit',
-          order: 3,
-          locale: NS,
-          inject: queueSubmitInjected,
-        }, QueueSubmitControl))
-        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
-          name: 'settings.general.group.display.item',
-          id: 'queue-reorder-approval-analysis',
-          order: 4,
-          locale: NS,
-          inject: approvalReviewInjected,
-        }, ApprovalAnalysisControl))
-        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
-          name: 'settings.general.group.display.item',
-          id: 'queue-reorder-remote-enhancements',
-          order: 5,
-          locale: NS,
-        }, RemoteEnhancementControl))
+          inject: dshBetterSettingsInjected,
+        }, DshBetterPanel))
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
           key: PACKAGE,
