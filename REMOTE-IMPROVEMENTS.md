@@ -8,7 +8,9 @@
 - fork 新增控制端点 `history.configure`（转调上游 `remote.history.configure`）和 `devices.prewarm`（用 `withToolRemote` 提前连接其他主机，不换当前目标）。
 - fork 在侧栏底部新增本机 + 最多 N 台在线远程主机的标签条（rc.5 实际渲染的是侧栏 `RemoteWorkspaceAction`，旧版 header 也同步适配）；当前 DSH 变体仍是**同时显示多台主机、同时只有一个活跃目标**，切换仍走原 `mode.set` 的整页重载。真正多路并行会话需要拆 DSH 的单一 gateway，留作后续。
 - `make-my-dsh-better` 的通用设置新增“Remote 多主机与加速”图形卡：总开关、多主机数量、预加载会话数、精简历史、过滤成功工具输出、预连接刷新间隔，全部有默认值，可一键恢复默认。
-- 验证：fork 的 `check`、`build`、新 Vitest；`make-my-dsh-better` 的 55 项 Node 测试通过。
+- 验证：fork 的 `check`、`build` 通过；完整插件测试 148 个文件通过（1884 passed / 5 skipped，含 4 个新增 Remote 增强用例与 2 个新控制端点用例）；`make-my-dsh-better` 的 55 项 Node 测试通过。
+- 隔离端到端：用全新 `DSH_HOME` 启动 rc.5 web profile，只链接 fork 与 make-my-dsh-better。真实页面默认渲染 `Local` + `DESKTOP-LCNHGGG` 标签条，点击后成功切到远程并正确高亮；POST `history.configure` 返回 `{applied:true}`，POST `devices.prewarm` 返回 `{ok:true}`。设置卡真实点击验证了默认开启、总开关关闭后子项禁用、刷新仍持久化、恢复默认值为 3 台/2 会话/30 秒。
+- 桌面 profile 已把 `ds-harness-remote` 从 0.6.12 切到本地 fork 的 0.6.13（有备份）；现有 DSH 未重启，所以主窗口要在下次重开 DSH 后才加载新 Host 端控制端点。Windows 主机仍是 0.6.12，已验证兼容。
 
 ## 结论
 
