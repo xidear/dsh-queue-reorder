@@ -1,5 +1,17 @@
 # 验证记录
 
+## 1.9.0：删除加固 + 编辑已提交消息（2026-12-26，macOS 严格隔离）
+
+- **严格隔离**：改代码只在独立 worktree `/Users/xidear/Projects/make-my-dsh-better-msg-edit`（分支 `feat/edit-submitted-messages`）；测试宿主用独立 `DSH_HOME=/private/tmp/dsh-msg-edit-home/.dsh`、独立端口 `60395`、独立 headless Chromium（Playwright 1.65.1，1360×900）。`~/.dsh` 只做只读复制（settings、credentials、web profile），profile 的插件 symlink 指向该 worktree；未调 plugin_manager、未重启/刷新用户正在用的 Desktop，也未写原会话。
+- **先交帮助文档**：`docs/edit-message-help.md`（先于实现落盘）；README 12.1 节同步说明。用户消息操作栏的铅笔打开独立模态编辑框，不覆盖输入框草稿；修改后必须点两条并列按钮之一：“清除后续，在当前会话重发”或“新建分叉会话并重发”。Esc/取消不动会话。清除是 surface 截断（旧日志只追加已删除空节点，不回写），分叉只带上目标轮次之前历史并自动切到新会话。附件块随新文本一并保留；空文本仅在有附件时允许。
+- **实现**：`analyzeMessageForEdit` / `planMessageRewind` / `rewriteEditedMessageContent` / `buildEditedUserMessage`（index.js）；Host `queueReorder/resendMessage`、Typert Host/Client descriptor 与严格编解码、Client 编辑动作槽 `conversation.chat.user-actions`（order 9）与 `MessageEditAction` / `MESSAGE_EDIT_CSS`。清除时若正在生成，用 `agent.cancel({kind:'user'},{keepInbox:true})` 保留队列后 `whenIdle`，再由本插件 followup 优先提交；分叉用 `sessionController.fork({sessionId, atSeq})` 后对 child followup。
+- **分叉边界实测发现并修复**：第一版切在 `turn/start - 1`，子会话继承了目标轮次开始前已入队但尚未领取的旧 prompt（子日志 seq3 的 inbox splice 带旧文案，随后自动冒成 turn 2）；改为优先切到上一个 `turn/end`，首轮切在最早 `agent/inbox/spliced` 前（首轮为 forkAtSeq=2，第二轮原日志为22）。复测子会话只有 `EDIT_FORK_NEW` 一条新消息及回复，不再出现 `FORK_OLD_OK`；旧会话保留旧消息。
+- **删除加固（先复现，再按边界加固）**：隔离副本打开截图对应的 `session-9fe5a8ce-2c02-443b-a0e6-14843a600135`（184条事件、无删除标记）后点删第二轮用户消息，空闲删除成功（隐藏60行）；新会话里运行中删当前用户消息成功（隐藏6）、删较早一轮而后续仍在生成成功（隐藏6）、完成后删 assistant reply 成功（隐藏8）。现有代码在这几种路径都成功，原截图 toast 的具体 HTTP 错误正文不在可读日志中，**未复现到单一根因**；因此按边界加固而不宣称已证明根因。
+- **删除改动**：`planMessageDeletion` 的目标查找接受任意 `user/message`（含注入上下文来源），并优先当前 surface 的活节点（而非只认第一次 append）；Client 删除操作失败时等 180ms 幂等重试一次，Host 依稳定 messageId 标记，重复请求返回成功；仍失败 toast 附带底层错误文本便于定位。最后重启隔离宿主再点删成功（隐藏14，无“删除失败” toast）。
+- **单元测试**：`node --check index.js`、`node --check client.js`、`node --check typert.host.js` 通过；`node test/plugin.test.mjs` **69 / 69 通过**（新增路径含定位/分叉边界、清除、附件文本替换、运行中取消保留 inbox、队列插入不继承、删除重试、严格 Typert 编解码、Client 槽位和 Remote 清单；此前失败均更新预期，无跳过）。
+- **真实隔离 UI 共 5 场景**：完成态编辑清除旧问题/旧回复显示新消息与新回复（screenshot edit-dialog/edit-rewound）；运行中编辑会停止当前生成并只留下新问题的新回复（edit-live-rewound）；文本+图片编辑后附件仍在且可见（edit-image-rewound）；分叉后自动打开子会话，子会话仅新消息及其回复，原会话保留旧回复（edit-forked）；最终隔离构建再次删除成功（final-delete）。以上每轮控制台错误 0；截图保存在 worktree `artifacts/edit-submitted/`（gitignore）。
+- **范围**：只在 worktree 改了 `index.js`、`client.js`、`typert.host.js`、`test/plugin.test.mjs`、README、帮助文档、package version 1.9.0；未合并 main、未重载用户实例，重启后需加载新版本。隔离宿主进程在测试结束后停止；`/private/tmp/dsh-msg-edit-home` 为独立测试数据。
+
 ## 1.8.1：队列编辑占位、提前发送与“插话失败”误报修复（2026-12-25，macOS 严格隔离）
 
 - **严格隔离**：只在独立 worktree `make-my-dsh-better-queue-fix`（分支 `fix/queue-early-send`，基于 `5bd0341`）和独立 `DSH_HOME=.testhome-queue2/.dsh` 中操作。先复制 `~/.dsh` 的 `settings.yaml`/`.credentials.yaml`/`.env`/`profiles/web` 到该临时 home，再把 `dsh-queue-reorder` 链接指向 worktree；独立端口 `60372`、独立 headless Chromium（Playwright 1.65.1，1360×900）、独立浏览器上下文。全程未调用 `plugin_manager`、未改 `~/.dsh/profiles`、未重启/刷新已有 DSH；测试结束只停掉 60372 的隔离宿主。

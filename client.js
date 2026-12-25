@@ -97,6 +97,24 @@ window.__ModuleLoader__.load({
       'message.deletedReply': '已删除这条回复',
       'message.deletedUser': '已删除这条消息及回复',
       'message.deleteFailed': '删除失败，请重试。',
+      'message.edit': '编辑已提交的消息',
+      'message.editTitle': '编辑已提交的消息',
+      'message.editClose': '关闭编辑',
+      'message.editLabel': '消息正文',
+      'message.editHint': '修改后选择一种重新发送的方式。旧日志都会保留，不回写原始记录。',
+      'message.editAttachments': '重发时保留原消息的 {count} 个附件。',
+      'message.editRewind': '清除后续，在当前会话重发',
+      'message.editRewindHint': '从这条消息开始，后续所有轮次不再显示，也不再进入模型上下文。当前生成会先停止。',
+      'message.editFork': '新建分叉会话并重发',
+      'message.editForkHint': '只复制这条消息之前的历史到新会话；原会话及后续内容完整保留。',
+      'message.editCancel': '取消',
+      'message.editSending': '正在重新发送…',
+      'message.editEmpty': '消息内容不能为空。',
+      'message.editFailed': '重新发送失败：{reason}',
+      'message.editRewound': '已清除后续内容，并重新发送了这条消息',
+      'message.editForked': '已在新分叉会话中重新发送',
+      'message.editRunning': '生成中：清除后续会先停止当前生成；排队消息会保留。',
+      'message.editNoContent': '暂时读不到这条消息的内容，请刷新后重试。',
       'imageDrag.reorderFailed': '图片排序失败，请重试。',
       'macro.label': '宏',
       'macro.open': '打开流程宏',
@@ -488,6 +506,24 @@ window.__ModuleLoader__.load({
       'message.deletedReply': 'Reply deleted',
       'message.deletedUser': 'Message and reply deleted',
       'message.deleteFailed': 'Could not delete the message. Try again.',
+      'message.edit': 'Edit submitted message',
+      'message.editTitle': 'Edit submitted message',
+      'message.editClose': 'Close editor',
+      'message.editLabel': 'Message text',
+      'message.editHint': 'Change the text, then choose how to resend it. Both choices keep the original log intact.',
+      'message.editAttachments': 'The original {count} attachment(s) will be kept on resend.',
+      'message.editRewind': 'Clear what follows and resend in this session',
+      'message.editRewindHint': 'From this message onward, later turns are hidden and no longer sent to the model. An active generation is stopped first.',
+      'message.editFork': 'Fork a new session and resend there',
+      'message.editForkHint': 'Copy only the history before this message into a new session. This session and everything after it stay unchanged.',
+      'message.editCancel': 'Cancel',
+      'message.editSending': 'Resending…',
+      'message.editEmpty': 'The message cannot be empty.',
+      'message.editFailed': 'Could not resend: {reason}',
+      'message.editRewound': 'Cleared the following turns and resent the message',
+      'message.editForked': 'Resent in a new forked session',
+      'message.editRunning': 'While generating, clearing the following turns stops the current generation. Queued messages are kept.',
+      'message.editNoContent': 'Could not read this message right now. Refresh and try again.',
       'imageDrag.reorderFailed': 'Could not reorder the images. Try again.',
       'macro.label': 'Macros',
       'macro.open': 'Open prompt macros',
@@ -1399,6 +1435,41 @@ window.__ModuleLoader__.load({
       }),
     }
 
+    const messageResendRequestSchema = {
+      parse(value) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: resendMessage request must be an object')
+        for (const key of Object.keys(value)) {
+          if (key !== 'sessionId' && key !== 'messageId' && key !== 'text' && key !== 'mode') throw new TypeError(`queueReorder: unexpected resendMessage request field "${key}"`)
+        }
+        if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) throw new TypeError('queueReorder: sessionId must be a non-empty string')
+        if (typeof value.messageId !== 'string' || value.messageId.length === 0) throw new TypeError('queueReorder: messageId must be a non-empty string')
+        if (typeof value.text !== 'string') throw new TypeError('queueReorder: resend text must be a string')
+        if (value.mode !== 'rewind' && value.mode !== 'fork') throw new TypeError('queueReorder: resend mode must be "rewind" or "fork"')
+        return { sessionId: value.sessionId, messageId: value.messageId, text: value.text, mode: value.mode }
+      },
+    }
+    const messageResendRequestCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#MessageResendRequest',
+      create: () => messageResendRequestSchema,
+      jsonSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string', minLength: 1 },
+          messageId: { type: 'string', minLength: 1 },
+          text: { type: 'string' },
+          mode: { type: 'string', enum: ['rewind', 'fork'] },
+        },
+        required: ['sessionId', 'messageId', 'text', 'mode'],
+        additionalProperties: false,
+      },
+    }
+    const messageResendResultCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#MessageResendResult',
+      create: () => ({ parse: value => value }),
+    }
+
     const macroSaveRequestSchema = {
       parse(value) {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('queueReorder: macro request must be an object')
@@ -2012,6 +2083,22 @@ window.__ModuleLoader__.load({
         }],
         cancellation: { parameter: 'signal' },
         result: messageDeleteResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/resendMessage`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'resendMessage',
+        description: 'Resend an edited submitted user message: clear all later turns in this session, or fork a new session from before this turn and send there.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: messageResendRequestCodec,
+          strictCodec: messageResendRequestCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: messageResendResultCodec,
       }, {
         id: `${PACKAGE}#queueReorder/getRemoteDeployment`,
         service: 'queueReorder',
@@ -5665,10 +5752,31 @@ window.__ModuleLoader__.load({
     const MESSAGE_DELETE_CSS = `
 .dsh-queue-reorder-deletionAnchor{display:none!important;}
 [data-queue-reorder-hidden]{display:none!important;}
-.dsh-queue-reorder-deleteAction{display:grid;flex:none;place-items:center;width:24px;height:24px;padding:0;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;}
-.dsh-queue-reorder-deleteAction:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);}
-.dsh-queue-reorder-deleteAction:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:-2px;}
-.dsh-queue-reorder-deleteAction:disabled{cursor:default;opacity:0.45;}
+.dsh-queue-reorder-deleteAction,.dsh-queue-reorder-editAction{display:grid;flex:none;place-items:center;width:24px;height:24px;padding:0;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer;}
+.dsh-queue-reorder-deleteAction:hover:not(:disabled),.dsh-queue-reorder-editAction:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);}
+.dsh-queue-reorder-deleteAction:focus-visible,.dsh-queue-reorder-editAction:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:-2px;}
+.dsh-queue-reorder-deleteAction:disabled,.dsh-queue-reorder-editAction:disabled{cursor:default;opacity:0.45;}
+`
+
+    const MESSAGE_EDIT_CSS = `
+.dsh-queue-reorder-editDialog{width:min(620px,calc(100vw - 32px));}
+.dsh-queue-reorder-editField{display:flex;flex-direction:column;gap:6px;}
+.dsh-queue-reorder-editLabel{font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary);}
+.dsh-queue-reorder-editTextarea{box-sizing:border-box;width:100%;min-height:160px;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);outline:none;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-family:Inter,var(--dsw-font-family);font-size:14px;line-height:1.6;resize:vertical;}
+.dsh-queue-reorder-editTextarea:focus{border-color:var(--dsw-alias-state-business-primary);outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px;}
+.dsh-queue-reorder-editTextarea:disabled{opacity:.7;}
+.dsh-queue-reorder-editNote{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-tertiary);}
+.dsh-queue-reorder-editOptions{display:flex;flex-direction:column;gap:8px;}
+.dsh-queue-reorder-editOption{display:flex;flex-direction:column;gap:3px;width:100%;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:Inter,var(--dsw-font-family);text-align:left;cursor:pointer;}
+.dsh-queue-reorder-editOption strong{font-size:13px;font-weight:600;line-height:20px;}
+.dsh-queue-reorder-editOption span{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary);}
+.dsh-queue-reorder-editOption:hover:not(:disabled){border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-interactive-bg-hover);}
+.dsh-queue-reorder-editOption:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px;}
+.dsh-queue-reorder-editOption:disabled{cursor:default;opacity:.5;}
+.dsh-queue-reorder-editOptionRewind{border-left:2px solid var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary));}
+.dsh-queue-reorder-editOptionFork{border-left:2px solid var(--dsw-alias-state-business-primary);}
+.dsh-queue-reorder-editFooter{display:flex;align-items:center;justify-content:flex-end;gap:8px;}
+@media (max-width:560px){.dsh-queue-reorder-editTextarea{min-height:120px;}}
 `
 
     function reorderDraftAttachmentIds(ids, sourceId, targetId, place) {
@@ -5925,18 +6033,31 @@ window.__ModuleLoader__.load({
       }, h('style', null, MESSAGE_DELETE_CSS))
     }
 
+    async function deleteMessageWithRetry(deleteMessage, messageId, target, wait = ms => new Promise(resolve => globalThis.setTimeout(resolve, ms))) {
+      let failure
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          return await deleteMessage(messageId, target)
+        } catch (error) {
+          failure = error
+          if (attempt === 0) await wait(180)
+        }
+      }
+      throw failure
+    }
+
     function MessageDeleteAction({ messageId, target, deleteMessage, notify, t }) {
       const [pending, setPending] = useState(false)
       const label = t(target === 'assistant-reply' ? 'message.deleteReply' : 'message.deleteUser')
       const run = useCallback(() => {
         if (pending) return
         setPending(true)
-        Promise.resolve()
-          .then(() => deleteMessage(messageId, target))
+        deleteMessageWithRetry(deleteMessage, messageId, target)
           .then(() => notify('info', t(target === 'assistant-reply' ? 'message.deletedReply' : 'message.deletedUser')))
           .catch((error) => {
             console.warn('dsh-queue-reorder: message deletion failed', error)
-            notify('error', t('message.deleteFailed'))
+            const reason = messageEditErrorText(error)
+            notify('error', reason === '' ? t('message.deleteFailed') : `${t('message.deleteFailed')} ${reason}`)
           })
           .finally(() => setPending(false))
       }, [pending, messageId, target, deleteMessage, notify, t])
@@ -5958,6 +6079,186 @@ window.__ModuleLoader__.load({
 
     function UserDeleteAction(props) {
       return h(MessageDeleteAction, { ...props, target: 'user-turn' })
+    }
+
+    function findUserMessageContent(entries, messageId) {
+      for (const entry of entries) {
+        if (entry.type !== 'event') continue
+        const event = entry.event
+        if (event?.type === 'user/message' && event.surfaceOp === 'append'
+          && event.data?.id === messageId && Array.isArray(event.data?.content)) return event.data.content
+      }
+      return null
+    }
+
+    function messageEditAttachmentCount(content) {
+      return Array.isArray(content) ? content.filter(block => block !== null && typeof block === 'object' && block.type !== 'text').length : 0
+    }
+
+    function messageEditErrorText(failure) {
+      if (failure !== null && typeof failure === 'object' && typeof failure.message === 'string') return failure.message
+      return String(failure)
+    }
+
+    function MessageEditAction({
+      messageId, readMessageContent, resendMessage, openSession, notify, t, useDocumentPortal,
+    }) {
+      const Portal = useDocumentPortal()
+      const [open, setOpen] = useState(false)
+      const [text, setText] = useState('')
+      const [attachmentCount, setAttachmentCount] = useState(0)
+      const [busy, setBusy] = useState(null)
+      const [error, setError] = useState('')
+      const textareaRef = useRef(null)
+      const titleId = useId()
+      const hintId = useId()
+      const label = t('message.edit')
+
+      const show = useCallback(() => {
+        const content = readMessageContent(messageId)
+        if (content === null) {
+          notify('error', t('message.editNoContent'))
+          return
+        }
+        setText(extractText(content))
+        setAttachmentCount(messageEditAttachmentCount(content))
+        setError('')
+        setBusy(null)
+        setOpen(true)
+      }, [messageId, notify, readMessageContent, t])
+
+      const close = useCallback(() => {
+        if (busy !== null) return
+        setOpen(false)
+        setError('')
+      }, [busy])
+
+      useEffect(() => {
+        if (!open) return undefined
+        const timer = window.setTimeout(() => {
+          if (textareaRef.current !== null) {
+            textareaRef.current.focus()
+            textareaRef.current.setSelectionRange(textareaRef.current.value.length, textareaRef.current.value.length)
+          }
+        }, 0)
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape' || busy !== null) return
+          event.preventDefault()
+          event.stopPropagation()
+          close()
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => {
+          window.clearTimeout(timer)
+          window.removeEventListener('keydown', onKeyDown, true)
+        }
+      }, [open, busy, close])
+
+      const resend = useCallback(async (mode) => {
+        if (busy !== null) return
+        if (text.trim() === '' && attachmentCount === 0) {
+          setError(t('message.editEmpty'))
+          return
+        }
+        setBusy(mode)
+        setError('')
+        try {
+          const result = await resendMessage(messageId, text, mode)
+          if (mode === 'fork') {
+            notify('info', t('message.editForked'))
+            if (result?.childId) openSession(result.childId)
+          } else {
+            notify('info', t('message.editRewound'))
+          }
+          setOpen(false)
+        } catch (failure) {
+          console.warn('dsh-queue-reorder: resending edited message failed', failure)
+          const reason = messageEditErrorText(failure)
+          setError(t('message.editFailed', { reason }))
+          notify('error', t('message.editFailed', { reason }))
+        } finally {
+          setBusy(null)
+        }
+      }, [attachmentCount, busy, messageId, notify, openSession, resendMessage, t, text])
+
+      const dialog = open && h(Portal, null,
+        h('style', null, MESSAGE_EDIT_CSS),
+        h('div', {
+          className: mc.backdrop,
+          onMouseDown: (event) => { if (event.target === event.currentTarget) close() },
+        },
+          h('div', {
+            className: `${mc.dialog} dsh-queue-reorder-editDialog`,
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-labelledby': titleId,
+            'aria-describedby': hintId,
+            onMouseDown: event => event.stopPropagation(),
+          },
+            h('div', { className: mc.header },
+              h('h2', { id: titleId, className: mc.title }, t('message.editTitle')),
+              h('button', {
+                type: 'button', className: mc.close, 'aria-label': t('message.editClose'),
+                title: t('message.editClose'), disabled: busy !== null, onClick: close,
+              }, h(CloseIcon)),
+            ),
+            h('div', { className: mc.body },
+              h('label', { className: 'dsh-queue-reorder-editField' },
+                h('span', { className: 'dsh-queue-reorder-editLabel' }, t('message.editLabel')),
+                h('textarea', {
+                  ref: textareaRef,
+                  className: 'dsh-queue-reorder-editTextarea',
+                  value: text,
+                  rows: 6,
+                  disabled: busy !== null,
+                  onChange: event => setText(event.target.value),
+                }),
+              ),
+              attachmentCount > 0 && h('p', { className: 'dsh-queue-reorder-editNote' },
+                t('message.editAttachments', { count: attachmentCount })),
+              h('p', { id: hintId, className: 'dsh-queue-reorder-editNote' }, t('message.editHint')),
+              h('p', { className: 'dsh-queue-reorder-editNote' }, t('message.editRunning')),
+              h('div', { className: 'dsh-queue-reorder-editOptions' },
+                h('button', {
+                  type: 'button', className: 'dsh-queue-reorder-editOption dsh-queue-reorder-editOptionRewind',
+                  'data-queue-reorder-edit-mode': 'rewind', disabled: busy !== null, onClick: () => { void resend('rewind') },
+                },
+                  h('strong', null, busy === 'rewind' ? t('message.editSending') : t('message.editRewind')),
+                  h('span', null, t('message.editRewindHint')),
+                ),
+                h('button', {
+                  type: 'button', className: 'dsh-queue-reorder-editOption dsh-queue-reorder-editOptionFork',
+                  'data-queue-reorder-edit-mode': 'fork', disabled: busy !== null, onClick: () => { void resend('fork') },
+                },
+                  h('strong', null, busy === 'fork' ? t('message.editSending') : t('message.editFork')),
+                  h('span', null, t('message.editForkHint')),
+                ),
+              ),
+              error !== '' && h('p', { className: mc.error, role: 'alert' }, error),
+            ),
+            h('div', { className: `${mc.footer} dsh-queue-reorder-editFooter` },
+              h('button', {
+                type: 'button', className: `${mc.button} dsh-queue-reorder-editCancel`,
+                disabled: busy !== null, onClick: close,
+              }, t('message.editCancel')),
+            ),
+          ),
+        ),
+      )
+
+      return h(React.Fragment, null,
+        h('button', {
+          type: 'button',
+          className: `${mc.closeIcon ?? ''} dsh-queue-reorder-editAction`,
+          'aria-label': label,
+          title: label,
+          'data-queue-reorder-edit': 'user',
+          'data-message-id': messageId,
+          'aria-haspopup': 'dialog',
+          onClick: show,
+        }, h(EditIcon, { size: 14 })),
+        dialog,
+      )
     }
 
     function SearchTrigger({ t }) {
@@ -6045,6 +6346,28 @@ window.__ModuleLoader__.load({
             messageDeletions: messageDeletionsFor(sessionId),
             deleteMessage: async (messageId, target) => {
               remoteValue(await queueRemote.deleteMessage({ sessionId, messageId, target }), 'delete message')
+            },
+            notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
+          }
+        }
+        const messageEditInjected = (sessionId) => {
+          const actx = ctx.sessions.scope(sessionId)
+          if (actx === undefined) throw new Error(`queue-reorder: session "${sessionId}" resolved no scope`)
+          const conversation = actx.get('conversation')
+          if (conversation === undefined) throw new Error('queue-reorder: conversation service unavailable')
+          return {
+            readMessageContent: (messageId) => {
+              const binding = ctx.sessions.binding(sessionId)
+              if (binding === undefined) return null
+              return findUserMessageContent(binding.eventSource.getSnapshot().entries, messageId)
+            },
+            resendMessage: async (messageId, text, mode) => (
+              remoteValue(await queueRemote.resendMessage({ sessionId, messageId, text, mode }), 'resend edited message')
+            ),
+            openSession: (childId) => {
+              const uiWorkspace = ctx.get('uiWorkspace')
+              if (uiWorkspace === undefined) throw new Error('queue-reorder: workspace navigation unavailable')
+              uiWorkspace.openSession(childId)
             },
             notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
           }
@@ -6269,6 +6592,13 @@ window.__ModuleLoader__.load({
         }, AssistantDeleteAction))
         ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
           name: 'conversation.chat.user-actions',
+          id: 'queue-reorder-edit-user',
+          order: 9,
+          locale: NS,
+          inject: (sessionId) => messageEditInjected(sessionId),
+        }, MessageEditAction))
+        ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
+          name: 'conversation.chat.user-actions',
           id: 'queue-reorder-delete-user',
           order: 10,
           locale: NS,
@@ -6303,7 +6633,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, queueEditReturnStep, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, queueEditReturnStep, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY, findUserMessageContent, messageEditAttachmentCount, deleteMessageWithRetry },
     }
   },
 })

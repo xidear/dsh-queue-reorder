@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import {
-  apply, approvalActionLabel, augmentPermissionCatalog, AUTO_PERMISSION_LABEL, ensureAutoPermissionPreset, migrateLegacyDefaultPermission, patchPermissionPresetPrototype, reconcileUnavailableAutoDefault, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, loadQueueSubmitSettings, MESSAGE_DELETE_MARKER, parseApprovalAnalysis, parseSandboxEscalation, planMessageDeletion, stripScriptComments,
+  analyzeMessageForEdit, apply, approvalActionLabel, augmentPermissionCatalog, AUTO_PERMISSION_LABEL, ensureAutoPermissionPreset, migrateLegacyDefaultPermission, patchPermissionPresetPrototype, reconcileUnavailableAutoDefault, approvalEscalationTitle, approvalAnalysisKey, APPROVAL_ANALYSIS_SYSTEM_PROMPT, approvalModeLabel, classifyFollowUp, collectApprovalScripts, createApprovalAnalyzer, createApprovalReviewHandler, createObjectiveGuard, createQueueReorderService, createQueueReorderTestHelpers, DEFENSE_PROMPT, extractApprovalScriptPaths, FILE_LINK_PATH_PROMPT, findApprovalToolCall, inject, installFollowupPriority, installInboxPreservation, lastApprovalUserRequest, loadApprovalReviewSettings, loadQueueSubmitSettings, MESSAGE_DELETE_MARKER, parseApprovalAnalysis, parseSandboxEscalation, planMessageDeletion, planMessageRewind, rewriteEditedMessageContent, buildEditedUserMessage, stripScriptComments,
 } from '../index.js'
 import {
   APPROVAL_ANALYSIS_GET_DESCRIPTOR,
@@ -14,6 +14,7 @@ import {
   QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR,
   QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR,
   QUEUE_DELETE_MESSAGE_DESCRIPTOR,
+  QUEUE_RESEND_MESSAGE_DESCRIPTOR,
   QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
   QUEUE_REORDER_DESCRIPTOR,
   TYPERT,
@@ -2087,10 +2088,133 @@ test('deleteMessage appends the planned surface replacements through the live se
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('editing a submitted message finds its turn and the safe fork prefix', () => {
+  const msg = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `rpc-${id}`, clientTimeZone: 'Asia/Shanghai' } })
+  const events = [
+    { type: 'system/message', seq: 0, surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 'sys', role: 'system', content: [], source: { kind: 'system-prompt' } } } },
+    { type: 'agent/inbox/spliced', seq: 1, data: { target: 'next-turn', start: 0, inserted: [msg('u0', 'first input')] } },
+    { type: 'turn/start', seq: 2, data: { turn: 1 } },
+    { type: 'step/start', seq: 3, data: { turn: 1, step: 1 } },
+    { type: 'user/message', seq: 4, surfaceOp: 'append', data: msg('u1', 'first') },
+    { type: 'user/message', seq: 5, surfaceOp: 'append', data: { id: 'ctx1', role: 'user', content: [{ type: 'text', text: 'context' }], source: { kind: 'runtime-context' } } },
+    { type: 'assistant/message', seq: 6, surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 'a1', role: 'assistant', content: [] } } },
+    { type: 'turn/end', seq: 7, data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'agent/inbox/spliced', seq: 8, data: { target: 'next-turn', start: 0, inserted: [msg('u2', 'second')] } },
+    { type: 'turn/start', seq: 9, data: { turn: 2 } },
+    { type: 'step/start', seq: 10, data: { turn: 2, step: 1 } },
+    { type: 'user/message', seq: 11, surfaceOp: 'append', data: msg('u2', 'second') },
+    { type: 'assistant/message', seq: 12, surfaceOp: 'append', data: { turn: 2, step: 1, message: { id: 'a2', role: 'assistant', content: [] } } },
+    { type: 'turn/end', seq: 13, data: { turn: 2, reason: { kind: 'completed' } } },
+    { type: 'agent/inbox/spliced', seq: 14, data: { target: 'next-turn', start: 0, inserted: [msg('u3', 'third')] } },
+    { type: 'turn/start', seq: 15, data: { turn: 3 } },
+    { type: 'step/start', seq: 16, data: { turn: 3, step: 1 } },
+    { type: 'user/message', seq: 17, surfaceOp: 'append', data: msg('u3', 'third') },
+    { type: 'user/message', seq: 18, surfaceOp: 'append', data: { id: 'ctx3', role: 'user', content: [{ type: 'text', text: 'context' }], source: { kind: 'runtime-context' } } },
+  ]
+  const surface = [0, 4, 5, 6, 11, 12, 17, 18]
+  assert.deepEqual({ turn: analyzeMessageForEdit(events, 'u1').turn, forkAtSeq: analyzeMessageForEdit(events, 'u1').forkAtSeq }, { turn: 1, forkAtSeq: 0 })
+  assert.deepEqual({ turn: analyzeMessageForEdit(events, 'u2').turn, forkAtSeq: analyzeMessageForEdit(events, 'u2').forkAtSeq }, { turn: 2, forkAtSeq: 7 })
+  // A queue insertion after the previous turn end is part of the next turn, not the inherited history.
+  assert.equal(analyzeMessageForEdit(events, 'u3').forkAtSeq, 13)
+  // Every visible user message is deletable, including injected-context bubbles.
+  assert.equal(analyzeMessageForEdit(events, 'ctx1').turn, 1)
+  assert.equal(planMessageDeletion(events, surface, { sessionId: 's', messageId: 'ctx1', target: 'user-turn' }, () => 'ctx-cut').turn, 1)
+  assert.throws(() => analyzeMessageForEdit(events, 'missing'), /user message was not found/)
+
+  const rewind = planMessageRewind(events, surface, 'u2', (() => { let n = 0; return () => `cut-${++n}` })())
+  assert.equal(rewind.turn, 2)
+  assert.deepEqual(rewind.targetSeqs, [11, 12, 17, 18])
+  assert.deepEqual(rewind.inputs.map(input => input[2].surfaceOp), [11, 12, 17, 18].map(seq => ({ op: 'replace', startSeq: seq, endSeq: seq })))
+  assert.deepEqual(rewind.inputs.map(input => input[1].message.source[MESSAGE_DELETE_MARKER].turn), [2, 2, 3, 3])
+  assert.deepEqual(rewind.inputs.map(input => input[1].message.id), ['cut-1', 'cut-2', 'cut-3', 'cut-4'])
+  assert.equal(rewind.targetSeqs.includes(0), false, 'the initial system prompt survives')
+  assert.equal(rewind.inputs.some(input => input[2].surfaceOp.startSeq === 4), false, 'turns before the edited turn survive')
+
+  const content = [{ type: 'image', attachment: { attachmentId: 'img' } }, { type: 'text', text: 'old' }, { type: 'file', attachment: { attachmentId: 'file' } }]
+  assert.deepEqual(rewriteEditedMessageContent(content, 'new'), [{ type: 'image', attachment: { attachmentId: 'img' } }, { type: 'text', text: 'new' }, { type: 'file', attachment: { attachmentId: 'file' } }])
+  assert.throws(() => rewriteEditedMessageContent([{ type: 'text', text: 'old' }], ''), /empty/)
+  assert.deepEqual(rewriteEditedMessageContent([{ type: 'image', attachment: { attachmentId: 'img' } }], ''), [{ type: 'image', attachment: { attachmentId: 'img' } }])
+  let next = 0
+  const built = buildEditedUserMessage(events[11], 'edited', () => `fresh-${++next}`)
+  assert.equal(built.role, 'user')
+  assert.deepEqual(built.content, [{ type: 'text', text: 'edited' }])
+  assert.deepEqual(built.source, { kind: 'user', rpcId: 'fresh-1', clientTimeZone: 'Asia/Shanghai' })
+  assert.deepEqual(built.id, 'fresh-2')
+})
+
+test('resendMessage clears later turns or forks before the turn without mutating the original', async () => {
+  const msg = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `rpc-${id}` } })
+  const events = [
+    { type: 'system/message', seq: 0, surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 'sys', role: 'system', content: [], source: { kind: 'system-prompt' } } } },
+    { type: 'turn/start', seq: 1, data: { turn: 1 } },
+    { type: 'step/start', seq: 2, data: { turn: 1, step: 1 } },
+    { type: 'user/message', seq: 3, surfaceOp: 'append', data: msg('u1', 'old one') },
+    { type: 'assistant/message', seq: 4, surfaceOp: 'append', data: { turn: 1, step: 1, message: { id: 'a1', role: 'assistant', content: [] } } },
+    { type: 'turn/end', seq: 5, data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'turn/start', seq: 6, data: { turn: 2 } },
+    { type: 'step/start', seq: 7, data: { turn: 2, step: 1 } },
+    { type: 'user/message', seq: 8, surfaceOp: 'append', data: msg('u2', 'old two') },
+    { type: 'assistant/message', seq: 9, surfaceOp: 'append', data: { turn: 2, step: 1, message: { id: 'a2', role: 'assistant', content: [] } } },
+    { type: 'turn/end', seq: 10, data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const appended = []
+  const followed = []
+  const cancels = []
+  let status = 'running'
+  const session = {
+    surface: { nodes: [0, 3, 4, 8, 9] },
+    snapshotEvents: () => events,
+    append(inputs) { appended.push(inputs); return inputs },
+  }
+  const agent = {
+    session,
+    get status() { return status },
+    cancel(cause, options) { cancels.push([cause, options]); status = 'idle' },
+    async whenIdle() { status = 'idle' },
+    followup(message) { followed.push(message) },
+  }
+  const child = { followup(message) { followed.push({ ...message, child: true }) } }
+  const forked = []
+  const ctx = { sessionController: {
+    resolveAgent: async id => ({ agent: id === 'child' ? child : agent }),
+    fork: async request => { forked.push(request); return { sessionId: 'child' } },
+  } }
+  const dir = await mkdtemp(join(tmpdir(), 'qr-resend-'))
+  try {
+    const service = createQueueReorderService(ctx, {
+      macrosFile: join(dir, 'macros.json'), workspaceModelsFile: join(dir, 'workspace-models.json'),
+      approvalReviewFile: join(dir, 'approval-review.json'), queueSubmitFile: join(dir, 'queue-submit.json'),
+    })
+    const result = await service.resendMessage({ sessionId: 's', messageId: 'u2', text: 'edited two', mode: 'rewind' })
+    assert.deepEqual({ accepted: result.accepted, mode: result.mode, turn: result.turn, removed: result.removed, childId: result.childId }, { accepted: true, mode: 'rewind', turn: 2, removed: 2, childId: null })
+    assert.deepEqual(cancels, [[{ kind: 'user' }, { keepInbox: true }]])
+    assert.equal(appended.length, 1)
+    assert.deepEqual(appended[0].map(input => input[2].surfaceOp.startSeq), [8, 9])
+    assert.equal(followed.length, 1)
+    assert.equal(followed[0].content[0].text, 'edited two')
+    assert.notEqual(followed[0].id, 'u2')
+    assert.equal(followed[0].source.rpcId !== undefined, true)
+
+    appended.length = 0
+    followed.length = 0
+    const forkResult = await service.resendMessage({ sessionId: 's', messageId: 'u2', text: 'edited branch', mode: 'fork' })
+    assert.deepEqual({ accepted: forkResult.accepted, mode: forkResult.mode, childId: forkResult.childId, turn: forkResult.turn }, { accepted: true, mode: 'fork', childId: 'child', turn: 2 })
+    assert.deepEqual(forked, [{ sessionId: 's', atSeq: 5 }])
+    assert.equal(appended.length, 0)
+    assert.equal(followed.length, 1)
+    assert.equal(followed[0].content[0].text, 'edited branch')
+    assert.equal(followed[0].child, true)
+    await assert.rejects(() => service.resendMessage({ sessionId: 's', messageId: 'u2', text: 'x', mode: 'other' }), TypeError)
+    await assert.rejects(() => service.resendMessage({ sessionId: 's', messageId: 'missing', text: 'x', mode: 'fork' }), RangeError)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 27)
+  assert.equal(TYPERT.invocations.length, 28)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -2231,6 +2355,16 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.throws(() => deleteMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'assistant-reply', extra: true }), TypeError)
   assert.deepEqual(deleteMessage.result.create().parse({ deleted: true, turn: 2, removed: 3 }), { deleted: true, turn: 2, removed: 3 })
   assert.throws(() => deleteMessage.result.create().parse({ deleted: false }), TypeError)
+  const resendMessage = TYPERT.invocations[27]
+  assert.equal(resendMessage, QUEUE_RESEND_MESSAGE_DESCRIPTOR)
+  assert.equal(resendMessage.method, 'resendMessage')
+  assert.equal(resendMessage.parameters[0].codec.mode, 'strict')
+  assert.deepEqual(resendMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', text: 'new', mode: 'fork' }), { sessionId: 's', messageId: 'm', text: 'new', mode: 'fork' })
+  assert.throws(() => resendMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', text: 'new', mode: 'both' }), TypeError)
+  assert.throws(() => resendMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', mode: 'fork' }), TypeError)
+  assert.deepEqual(resendMessage.result.create().parse({ accepted: true, mode: 'fork', turn: 2, removed: 0, childId: 'child' }), { accepted: true, mode: 'fork', turn: 2, removed: 0, childId: 'child' })
+  assert.deepEqual(resendMessage.result.create().parse({ accepted: true, mode: 'rewind', turn: 2, removed: 4, childId: null }), { accepted: true, mode: 'rewind', turn: 2, removed: 4, childId: null })
+  assert.throws(() => resendMessage.result.create().parse({ accepted: true, mode: 'fork', turn: 2, removed: 0, childId: null }), TypeError)
 })
 
 test('the Client factory mounts the matching Remote and replaces the queue dock', async () => {
@@ -2262,6 +2396,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   let steeredRequest
   let submittedFirstRequest
   let deleteMessageRequest
+  let resendMessageRequest
   let readFileAttachmentRequest
   let localeRegistration
   let menuRegistration
@@ -2462,6 +2597,10 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
       deleteMessageRequest = request
       return { ok: true, value: { deleted: true, turn: 1, removed: 2 } }
     },
+    resendMessage: async (request) => {
+      resendMessageRequest = request
+      return { ok: true, value: { accepted: true, mode: request.mode, turn: 1, removed: 2, childId: request.mode === 'fork' ? 'session-child' : null } }
+    },
     readFileAttachment: async (request) => {
       readFileAttachmentRequest = request
       return { ok: true, value: { data: Buffer.from('file-bytes').toString('base64') } }
@@ -2477,12 +2616,12 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 27)
+  assert.equal(mounted.descriptors.length, 28)
   assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
     'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
     'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment', 'getApprovalAnalysis',
-    'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage',
+    'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage', 'resendMessage',
     'getRemoteDeployment', 'setRemoteDeploymentConfig', 'deployRemoteDeployment',
     'getRemoteCenter', 'setRemoteCenterConfig', 'getRemoteCenterHosts', 'remoteCenterListSessions', 'remoteCenterSendPrompt', 'remoteCenterCancelSession',
   ])
@@ -2569,7 +2708,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
     'shell.overlay', 'settings.section', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
-    'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.input.dock', 'conversation.approval.detail',
+    'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.input.dock', 'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
   const betterSectionRegistration = slotRegistrations.find(entry => entry.options.id === 'dsh-better')
@@ -2666,6 +2805,35 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(deletionInjected.messageDeletions.getSnapshot(), { turns: [], replies: [] })
   await deletionInjected.deleteMessage('assistant-1', 'assistant-reply')
   assert.deepEqual(deleteMessageRequest, { sessionId: 'session-1', messageId: 'assistant-1', target: 'assistant-reply' })
+  const messageEditRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-edit-user')
+  assert.equal(messageEditRegistration.options.name, 'conversation.chat.user-actions')
+  assert.equal(messageEditRegistration.options.order, 9)
+  assert.equal(messageEditRegistration.options.locale, 'queueReorder')
+  assert.equal(typeof messageEditRegistration.component, 'function')
+  const messageEditInjected = messageEditRegistration.options.inject('session-1')
+  assert.equal(messageEditInjected.readMessageContent('missing'), null)
+  await messageEditInjected.resendMessage('user-1', 'edited text', 'fork')
+  assert.deepEqual(resendMessageRequest, { sessionId: 'session-1', messageId: 'user-1', text: 'edited text', mode: 'fork' })
+  messageEditInjected.openSession('session-child')
+  assert.equal(openedSessions.at(-1), 'session-child')
+  assert.deepEqual(plugin.test.findUserMessageContent([{ type: 'event', event: { type: 'user/message', surfaceOp: 'append', data: { id: 'user-1', content: [{ type: 'text', text: 'hi' }] } } }], 'user-1'), [{ type: 'text', text: 'hi' }])
+  assert.equal(plugin.test.messageEditAttachmentCount([{ type: 'image', attachment: {} }, { type: 'text', text: 'hi' }]), 1)
+  let deleteAttempts = 0
+  const retriedDelete = await plugin.test.deleteMessageWithRetry(async () => {
+    deleteAttempts += 1
+    if (deleteAttempts === 1) throw new Error('transient')
+    return 'deleted'
+  }, 'message-1', 'user-turn', async () => {})
+  assert.equal(retriedDelete, 'deleted')
+  assert.equal(deleteAttempts, 2)
+  deleteAttempts = 0
+  await assert.rejects(() => plugin.test.deleteMessageWithRetry(async () => {
+    deleteAttempts += 1
+    throw new Error('still failing')
+  }, 'message-1', 'user-turn', async () => {}), /still failing/)
+  assert.equal(deleteAttempts, 2)
+  assert.equal(typeof localeRegistration.dicts.zh['message.edit'], 'string')
+  assert.equal(typeof localeRegistration.dicts.en['message.editFork'], 'string')
   assert.equal(typeof localeRegistration.dicts.zh['message.deleteReply'], 'string')
   assert.equal(typeof localeRegistration.dicts.en['message.deleteUser'], 'string')
   const imageReorderRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-image-reorder')
@@ -2771,7 +2939,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.deepEqual(searchRequest, { query: 'hello', scope: 'project', sessionId: 'session-1' })
   assert.deepEqual(projectSearchResult, searchResult)
   searchInjected.openSession('session-2')
-  assert.deepEqual(openedSessions, ['session-2'])
+  assert.deepEqual(openedSessions, ['session-child', 'session-2'])
   await searchInjected.loadThrough(42)
   assert.deepEqual(loadedThrough, [42])
 })

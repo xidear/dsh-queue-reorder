@@ -1,6 +1,6 @@
 # dsh-queue-reorder
 
-DSH 增强插件：排队消息双向拖动排序（带平滑动画）、队列图片点击全屏预览、输入框已有图片拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、所有排队消息（含纯文本和附件）整条放回输入框编辑并在提交后回到原队列位置、直接删除错误的对话回复或用户消息、会话搜索、流程宏、目标守卫、DSH 原生“会话默认权限”中的“自动审查 (EXP)”选项、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
+DSH 增强插件：排队消息双向拖动排序（带平滑动画）、队列图片点击全屏预览、输入框已有图片拖动排序、空闲队列中新输入优先提交、空输入框连按两次 `Enter` 提交队首、所有排队消息（含纯文本和附件）整条放回输入框编辑并在提交后回到原队列位置、直接删除错误的对话回复或用户消息（失败自动重试一次）、编辑已提交的用户消息并选择清除后续或分叉会话重发、会话搜索、流程宏、目标守卫、DSH 原生“会话默认权限”中的“自动审查 (EXP)”选项、可读的审批卡与 AI 读脚本代码解释命令、只读插件列表自动放行，和防御级“破甲”提示。
 
 开源仓库：<https://github.com/xidear/dsh-queue-reorder>（MIT License）。
 
@@ -184,6 +184,17 @@ DSH 0.3.0-rc.4 原生“会话默认权限”下拉框只列出可配置预设�
 
 实现位于 Client 的 `conversation.chat.assistant-actions`、`conversation.chat.user-actions` 动作槽和 `conversation.input.dock` 隐藏器，以及 Host 的 `queueReorder/deleteMessage` Remote（请求体 `{ sessionId, messageId, target: 'assistant-reply' | 'user-turn' }`）。
 
+## 12.1 编辑已提交的消息：清除后续 / 分叉会话
+
+**帮助文档（先于实现定稿）**：[docs/edit-message-help.md](docs/edit-message-help.md)。每条已提交的用户消息左侧操作栏新增铅笔按钮；也可以对当前正在生成的这条消息操作。点开后是独立编辑框，不占用、不清空输入框草稿。
+
+1. 修改正文后，编辑框同时提供两个必须由用户选择的重发按钮：
+   - **清除后续，在当前会话重发**：从目标消息所在轮次开始，后续所有轮次被模型 surface 替换为空的已删除节点，界面隐藏这些轮次；然后在当前会话以新用户消息开始下一轮。旧日志保留、不回写。
+   - **新建分叉会话并重发**：只复制目标轮次之前的已完成历史到新会话（不复制原来的待发送队列和旧问题），在新会话中首次发送编辑稿；原会话完整保留。
+2. 清除模式下如果当前正在生成，Host 会先停止当前回合（排队消息保留）再截断并重发。分叉不打断原会话。新消息保留原消息的图片/文件附件，只替换文本；空文本只在仍有附件时允许。
+3. 截断和分叉都用同一条消息的稳定 ID 在 Host 全量日志里定位，不依赖客户端加载窗口；分叉边界取上一个完成的轮次末（首轮取第一条 inbox splice 前），避免把旧用户消息及原待发队列带进子会话。请求经严格 Typert 方法 `queueReorder/resendMessage`（`{ sessionId, messageId, text, mode: 'rewind' | 'fork' }`），落盘后 Client 才关闭编辑框；分叉成功自动打开子会话。
+4. 删除按钮同时加固：消息目标改为在 surface 中活节点优先，也接受注入上下文等 `user/message` 来源；一次删除失败会等待 180ms 自动重试一次（Host 按稳定 ID 幂等，不会重复删），仍失败时 toast 会带出底层错误文本以便定位。
+
 ## 13. 输入框中的图片拖动排序
 
 在输入框已经有图片（正在输入文字或编辑草稿）时，可以直接拖动缩略图调整它们发送时的顺序，不需要先删除再重新添加。
@@ -272,7 +283,7 @@ node --test test/*.test.mjs
 
 测试覆盖：原语 splice 全范围、移动/编辑/steer、`submitFirst` 的空闲唤醒/运行中插话/aborted 回落与参数校验、空闲旧队列下新输入通过 `followup` 优先领取、双击 `Enter` 状态机、图片与文件块保留、带附件消息读回为草稿附件并追加到已有输入框草稿、`readFileAttachment` 流式读取、disposed inbox 保留与用户 Stop 语义、宏持久化与并发、会话搜索访问过滤、目标守卫规则与持久化、原生权限目录的自动审查选项/EXP 标签、旧默认权限迁移与不可用回退、Auto 预设原型补丁、本地文件链接路径提示、审批升权解析/人话标题/只读自动放行/设置关闭、脚本注释剥离与依赖脚本收集、机械检查规则（JS/PowerShell/Shell/Python）、模型/机械/指定模型与回退模式、Auto review 标题保持、审批分析设置校验与持久化、AI 解读提示词与 JSON 解析、分析缓存、连按两次 Enter 开关的默认开启与持久化、Typert 编解码和 Client 工厂挂载。`scripts/` 下另有开发期隔离测试、正常 Ctrl+C 关闭测试、日志诊断与修复脚本；`scripts/verify-submit-first-ui.mjs` 验证双击 Enter 的运行中/空闲场景，`scripts/verify-queue-submit-setting.mjs` 验证开关与提示文案移除，`scripts/verify-composer-edit-ui.mjs` 与 `scripts/verify-composer-file-edit-ui.mjs` 验证图片/文件消息回到输入框编辑及已有草稿保留，`scripts/verify-approval-ui.mjs` 验证审批卡、脚本 AI 解读与自动放行，`scripts/verify-approval-settings.mjs` 验证设置开关。
 
-当前单元测试 57 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。覆盖消息删除计划（回复只删助手/工具、用户消息删整轮且保留初始系统节点）、幂等标记与 `deleteMessage` 服务追加、输入框图片在目标前/后移动的纯函数、以及 Typert 和 Client 槽位挂载；`0.3.0-rc.5` 下 `pwsh` 省略 `description` 的审批详情也有回归断言。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+当前单元测试 69 项，运行：`node test/plugin.test.mjs`（或 `npm test`）。覆盖消息删除计划（回复只删助手/工具、用户消息删整轮且保留初始系统节点）、幂等标记与 `deleteMessage` 服务追加、已提交消息编辑的轮次定位/前后边界/清除后续/分叉边界/附件保留/运行中取消、一次删除重试、输入框图片在目标前/后移动的纯函数、以及 Typert 和 Client 槽位挂载；`0.3.0-rc.5` 下 `pwsh` 省略 `description` 的审批详情也有回归断言。真实 DSH 隔离实例的空闲/运行中验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 插件包含 Host 入口、Typert 清单、Client 模块、本地化元数据和图标，可从本地目录安装为 profile bundle。
 

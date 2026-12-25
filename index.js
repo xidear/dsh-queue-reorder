@@ -143,6 +143,21 @@ function assertDeleteMessageRequest(request) {
   }
 }
 
+function assertResendMessageRequest(request) {
+  if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+    throw new TypeError('queueReorder: resendMessage request must be an object')
+  }
+  for (const key of Object.keys(request)) {
+    if (key !== 'sessionId' && key !== 'messageId' && key !== 'text' && key !== 'mode') {
+      throw new TypeError(`queueReorder: unexpected resendMessage request field "${key}"`)
+    }
+  }
+  if (typeof request.sessionId !== 'string' || request.sessionId.length === 0) throw new TypeError('queueReorder: sessionId must be a non-empty string')
+  if (typeof request.messageId !== 'string' || request.messageId.length === 0) throw new TypeError('queueReorder: messageId must be a non-empty string')
+  if (typeof request.text !== 'string') throw new TypeError('queueReorder: edited text must be a string')
+  if (request.mode !== 'rewind' && request.mode !== 'fork') throw new TypeError('queueReorder: mode must be "rewind" or "fork"')
+}
+
 function messageDeleteMarkerOf(event) {
   if (event?.type !== 'system/message') return undefined
   const marker = event.data?.message?.source?.[MESSAGE_DELETE_MARKER]
@@ -175,10 +190,14 @@ export function planMessageDeletion(events, surfaceNodes, request, createMessage
     if (event.type === 'turn/end') currentTurn = undefined
   }
   const turnOf = event => Number.isSafeInteger(event.data?.turn) ? event.data.turn : turnBySeq.get(event.seq)
-  const targetEvent = events.find(event => request.target === 'assistant-reply'
-    ? event.type === 'assistant/message' && event.surfaceOp === 'append' && event.data?.message?.id === request.messageId
-    : event.type === 'user/message' && event.surfaceOp === 'append' && event.data?.id === request.messageId
-      && event.data?.source?.kind === 'user')
+  const candidates = events.filter(event => request.target === 'assistant-reply'
+    ? event.type === 'assistant/message' && event.data?.message?.id === request.messageId
+    : event.type === 'user/message' && event.data?.id === request.messageId)
+  // A later surface replacement can still show a node whose earlier append
+  // carries the same durable message id. Use the live node's turn when present.
+  const targetEvent = candidates.find(event => surfaceNodes.includes(event.seq))
+    ?? candidates.find(event => event.surfaceOp === 'append')
+    ?? candidates[0]
   if (targetEvent === undefined) throw new RangeError('queueReorder: message was not found in this session')
   const turn = turnOf(targetEvent)
   if (!Number.isSafeInteger(turn)) throw new Error('queueReorder: message has no resolvable turn')
@@ -208,6 +227,105 @@ export function planMessageDeletion(events, surfaceNodes, request, createMessage
     { surfaceOp: { op: 'replace', startSeq: event.seq, endSeq: event.seq }, sourceEventSeqs: [event.seq] },
   ])
   return { turn, targetSeqs: selected.map(event => event.seq), inputs }
+}
+
+
+/**
+ * Locate the outer user turn that owns one editable transcript bubble.
+ * Injected-context user messages also own bubbles and a delete button, so their
+ * source kind is deliberately not part of the lookup.
+ */
+export function analyzeMessageForEdit(events, messageId) {
+  if (typeof messageId !== 'string' || messageId.length === 0) {
+    throw new TypeError('queueReorder: messageId must be a non-empty string')
+  }
+  const turnBySeq = new Map()
+  let currentTurn
+  let target
+  for (const event of events) {
+    if (event.type === 'turn/start' && Number.isSafeInteger(event.data?.turn)) {
+      currentTurn = event.data.turn
+    }
+    if (Number.isSafeInteger(event.data?.turn)) currentTurn = event.data.turn
+    if (currentTurn !== undefined) turnBySeq.set(event.seq, currentTurn)
+    if (target === undefined && event.type === 'user/message' && event.surfaceOp === 'append'
+      && event.data?.id === messageId) target = event
+    if (event.type === 'turn/end') currentTurn = undefined
+  }
+  if (target === undefined) throw new RangeError('queueReorder: user message was not found in this session')
+  const turn = Number.isSafeInteger(target.data?.turn) ? target.data.turn : turnBySeq.get(target.seq)
+  if (!Number.isSafeInteger(turn)) throw new Error('queueReorder: message has no resolvable turn')
+  const targetTurn = events.find(event => event.type === 'turn/start' && event.data?.turn === turn)
+  // Copy only history before the turn. Cutting at the target user event would
+  // leave the old prompt and earlier injected context in the new branch. A cut
+  // just before turn/start also retains the inbox insertion of the old prompt,
+  // so prefer the prior completed turn, or events before its first inbox insert.
+  let previousEnd
+  let firstInsert
+  for (const event of events) {
+    if (targetTurn !== undefined && event.seq >= targetTurn.seq) break
+    if (event.type === 'turn/end') previousEnd = event
+    if (event.type === 'agent/inbox/spliced' && firstInsert === undefined) firstInsert = event
+  }
+  const forkAtSeq = previousEnd?.seq
+    ?? (firstInsert !== undefined ? Math.max(0, firstInsert.seq - 1) : Math.max(0, (targetTurn?.seq ?? target.seq) - 1))
+  return { turn, target, forkAtSeq }
+}
+
+/** Replace user text with one new block while preserving image/file blocks. */
+export function rewriteEditedMessageContent(content, text) {
+  if (!Array.isArray(content)) throw new TypeError('queueReorder: message content must be an array')
+  if (typeof text !== 'string') throw new TypeError('queueReorder: edited text must be a string')
+  const next = rewriteTextContent(content, text)
+  if (next.length === 0) throw new RangeError('queueReorder: the edited message is empty')
+  return next
+}
+
+/** Plan the model-surface clearing performed before a same-session resend. */
+export function planMessageRewind(events, surfaceNodes, messageId, createMessageId = randomUUID) {
+  const { turn } = analyzeMessageForEdit(events, messageId)
+  const eventBySeq = new Map(events.map(event => [event.seq, event]))
+  const turnBySeq = new Map()
+  let currentTurn
+  for (const event of events) {
+    if (event.type === 'turn/start' && Number.isSafeInteger(event.data?.turn)) currentTurn = event.data.turn
+    if (currentTurn !== undefined) turnBySeq.set(event.seq, currentTurn)
+    if (event.type === 'turn/end') currentTurn = undefined
+  }
+  const turnOf = event => Number.isSafeInteger(event.data?.turn) ? event.data.turn : turnBySeq.get(event.seq)
+  const selected = []
+  for (const [index, seq] of surfaceNodes.entries()) {
+    if (index === 0) continue
+    const event = eventBySeq.get(seq)
+    if (event === undefined) continue
+    const nodeTurn = turnOf(event)
+    if (!Number.isSafeInteger(nodeTurn) || nodeTurn < turn) continue
+    selected.push({ event, turn: nodeTurn })
+  }
+  const inputs = selected.map(({ event, turn: nodeTurn }) => [
+    'system/message',
+    {
+      turn: nodeTurn,
+      step: Number.isSafeInteger(event.data?.step) ? event.data.step : 1,
+      message: {
+        id: createMessageId(),
+        role: 'system',
+        content: [],
+        source: { kind: 'system-prompt', [MESSAGE_DELETE_MARKER]: { version: MESSAGE_DELETE_VERSION, kind: 'user-turn', turn: nodeTurn, messageId } },
+      },
+    },
+    { surfaceOp: { op: 'replace', startSeq: event.seq, endSeq: event.seq }, sourceEventSeqs: [event.seq] },
+  ])
+  return { turn, targetSeqs: selected.map(({ event }) => event.seq), inputs }
+}
+
+/** Build the new user message DSH admits after an edit (same-session or fork). */
+export function buildEditedUserMessage(original, text, createId = randomUUID) {
+  const content = rewriteEditedMessageContent(original.data?.content, text)
+  const originalSource = original.data?.source
+  const source = { kind: 'user', rpcId: createId() }
+  if (typeof originalSource?.clientTimeZone === 'string') source.clientTimeZone = originalSource.clientTimeZone
+  return { id: createId(), role: 'user', content, source }
 }
 
 function rewriteTextContent(content, text) {
@@ -1233,6 +1351,41 @@ export function createQueueReorderService(ctx, options = {}) {
       const plan = planMessageDeletion(events, surfaceNodes, request)
       if (plan.inputs.length > 0) session.append(plan.inputs)
       return { deleted: true, turn: plan.turn, removed: plan.targetSeqs.length }
+    },
+    async resendMessage(request, signal) {
+      assertResendMessageRequest(request)
+      signal?.throwIfAborted()
+      const found = await ctx.sessionController.resolveAgent(request.sessionId)
+      if (found.error !== undefined) throw found.error
+      signal?.throwIfAborted()
+      const agent = found.agent
+      const analyze = () => {
+        const events = typeof agent.session.snapshotEvents === 'function' ? agent.session.snapshotEvents() : []
+        return { events, ...analyzeMessageForEdit(events, request.messageId) }
+      }
+      if (request.mode === 'fork') {
+        const { target, forkAtSeq, turn } = analyze()
+        const message = buildEditedUserMessage(target, request.text)
+        const created = await ctx.sessionController.fork({ sessionId: request.sessionId, atSeq: forkAtSeq })
+        signal?.throwIfAborted()
+        const child = await ctx.sessionController.resolveAgent(created.sessionId)
+        if (child.error !== undefined) throw child.error
+        child.agent.followup(message)
+        return { accepted: true, mode: 'fork', turn, removed: 0, childId: created.sessionId }
+      }
+      if (agent.status === 'running') {
+        // keepInbox preserves pending queue items; the wrapper installed by this
+        // plugin still lets the resent edited message go before that old queue.
+        agent.cancel({ kind: 'user' }, { keepInbox: true })
+        await agent.whenIdle()
+        signal?.throwIfAborted()
+      }
+      const { events, target } = analyze()
+      const surfaceNodes = Array.isArray(agent.session.surface?.nodes) ? agent.session.surface.nodes : []
+      const plan = planMessageRewind(events, surfaceNodes, request.messageId)
+      if (plan.inputs.length > 0) agent.session.append(plan.inputs)
+      agent.followup(buildEditedUserMessage(target, request.text))
+      return { accepted: true, mode: 'rewind', turn: plan.turn, removed: plan.targetSeqs.length, childId: null }
     },
     listMacros() {
       return runMacroOperation(async () => ({

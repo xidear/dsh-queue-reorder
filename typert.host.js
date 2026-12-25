@@ -121,6 +121,24 @@ export function createMessageDeleteRequestSchema() {
   }
 }
 
+export function createMessageResendRequestSchema() {
+  return {
+    parse(value) {
+      if (!isRecord(value)) throw new TypeError('queueReorder: resendMessage request must be an object')
+      for (const key of Object.keys(value)) {
+        if (key !== 'sessionId' && key !== 'messageId' && key !== 'text' && key !== 'mode') {
+          throw new TypeError(`queueReorder: unexpected resendMessage request field "${key}"`)
+        }
+      }
+      if (typeof value.sessionId !== 'string' || value.sessionId.length === 0) throw new TypeError('queueReorder: sessionId must be a non-empty string')
+      if (typeof value.messageId !== 'string' || value.messageId.length === 0) throw new TypeError('queueReorder: messageId must be a non-empty string')
+      if (typeof value.text !== 'string') throw new TypeError('queueReorder: resend text must be a string')
+      if (value.mode !== 'rewind' && value.mode !== 'fork') throw new TypeError('queueReorder: resend mode must be "rewind" or "fork"')
+      return { sessionId: value.sessionId, messageId: value.messageId, text: value.text, mode: value.mode }
+    },
+  }
+}
+
 export function createReadFileAttachmentRequestSchema() {
   return {
     parse(value) {
@@ -528,6 +546,75 @@ export const QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR = Object.freeze({
   }],
   cancellation: { parameter: 'signal' },
   result: readFileAttachmentResultCodec,
+})
+
+const messageResendResultCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#MessageResendResult',
+  description: 'Acceptance of an edited message; fork returns the new child session id.',
+  create: () => ({
+    parse(value) {
+      if (!isRecord(value) || value.accepted !== true) throw new TypeError('queueReorder: invalid resend result')
+      if (value.mode !== 'rewind' && value.mode !== 'fork') throw new TypeError('queueReorder: invalid resend mode')
+      if (!Number.isSafeInteger(value.turn) || value.turn < 0 || !Number.isSafeInteger(value.removed) || value.removed < 0) {
+        throw new TypeError('queueReorder: invalid resend counters')
+      }
+      if (value.mode === 'rewind' && value.childId !== null) throw new TypeError('queueReorder: rewind result must have null childId')
+      if (value.mode === 'fork' && (typeof value.childId !== 'string' || value.childId.length === 0)) {
+        throw new TypeError('queueReorder: fork result must name its child session')
+      }
+      return { accepted: true, mode: value.mode, turn: value.turn, removed: value.removed, childId: value.childId }
+    },
+  }),
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      accepted: { type: 'boolean', const: true },
+      mode: { type: 'string', enum: ['rewind', 'fork'] },
+      turn: { type: 'integer', minimum: 0 },
+      removed: { type: 'integer', minimum: 0 },
+      childId: { anyOf: [{ type: 'string', minLength: 1 }, { type: 'null' }] },
+    },
+    required: ['accepted', 'mode', 'turn', 'removed', 'childId'],
+    additionalProperties: false,
+  },
+})
+
+const messageResendRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#MessageResendRequest',
+  description: 'Submitted user message to edit, its replacement text, and whether to clear later history or fork a child.',
+  create: createMessageResendRequestSchema,
+  jsonSchema: {
+    type: 'object',
+    properties: {
+      sessionId: { type: 'string', minLength: 1 },
+      messageId: { type: 'string', minLength: 1 },
+      text: { type: 'string' },
+      mode: { type: 'string', enum: ['rewind', 'fork'] },
+    },
+    required: ['sessionId', 'messageId', 'text', 'mode'],
+    additionalProperties: false,
+  },
+})
+
+export const QUEUE_RESEND_MESSAGE_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/resendMessage`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'resendMessage',
+  description: 'Resend an edited submitted user message: clear that turn and all later history in place, or fork a new session from before the turn and send there.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Source session and submitted message, replacement text, and rewind/fork mode.',
+    wire: 'request',
+    source: 'json',
+    codec: messageResendRequestCodec,
+    strictCodec: messageResendRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: messageResendResultCodec,
 })
 
 const macroSaveRequestCodec = Object.freeze({
@@ -1305,6 +1392,7 @@ export const TYPERT = {
       REMOTE_CENTER_SESSIONS_DESCRIPTOR,
       REMOTE_CENTER_PROMPT_DESCRIPTOR,
       REMOTE_CENTER_CANCEL_DESCRIPTOR,
+      QUEUE_RESEND_MESSAGE_DESCRIPTOR,
     ]  },
   model: { services: [], events: [], objects: [] },
 }
