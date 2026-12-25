@@ -2006,7 +2006,7 @@ test('deleteMessage appends the planned surface replacements through the live se
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 18)
+  assert.equal(TYPERT.invocations.length, 27)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -2360,6 +2360,12 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     getRemoteDeployment: async () => ({ ok: true, value: { config: { domain: 'example.com', port: 19393, sshHost: '', sshUser: 'xidear', sshPort: 22, sshKeyPath: '', dshUrl: '' }, status: { phase: 'idle', step: '', startedAt: null, finishedAt: null, url: '', qrSvg: '', apkSha256: '', apkSize: 0, error: '', log: '' } } }),
     setRemoteDeploymentConfig: async (request) => ({ ok: true, value: { config: request, status: { phase: 'idle' } } }),
     deployRemoteDeployment: async () => ({ ok: true, value: { phase: 'running', step: '准备部署' } }),
+    getRemoteCenter: async () => ({ ok: true, value: { config: null, hostId: null, status: { connected: false, lastSeen: null, error: '' } } }),
+    setRemoteCenterConfig: async (request) => ({ ok: true, value: { config: request, hostId: 'h1', status: { connected: true } } }),
+    getRemoteCenterHosts: async () => ({ ok: true, value: { hosts: [], selfHostId: null } }),
+    remoteCenterListSessions: async () => ({ ok: true, value: { items: [] } }),
+    remoteCenterSendPrompt: async () => ({ ok: true, value: { accepted: true } }),
+    remoteCenterCancelSession: async () => ({ ok: true, value: { accepted: true } }),
     steer: async (request) => {
       steeredRequest = request
       return { ok: true, value: { accepted: true } }
@@ -2387,12 +2393,14 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 18)
+  assert.equal(mounted.descriptors.length, 27)
   assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
     'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
     'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment', 'getApprovalAnalysis',
-    'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage', 'deleteMessage',
+    'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage',
+    'getRemoteDeployment', 'setRemoteDeploymentConfig', 'deployRemoteDeployment',
+    'getRemoteCenter', 'setRemoteCenterConfig', 'getRemoteCenterHosts', 'remoteCenterListSessions', 'remoteCenterSendPrompt', 'remoteCenterCancelSession',
   ])
   assert.equal(mounted.descriptors[0].service, 'queueReorder')
   assert.equal(mounted.descriptors[0].method, 'move')
@@ -2991,3 +2999,130 @@ test('remote deployment manager records a failing deployment without throwing', 
   assert.ok(state.status.finishedAt > 0)
 })
 
+
+function fakeRemoteCenter() {
+  const state = { code: 'CHANGE-ME-CENTER-CODE', hosts: {}, commands: {}, results: {} }
+  let seq = 0
+  const fetchImpl = async (input, init = {}) => {
+    const url = new URL(String(input))
+    const method = init.method || 'GET'
+    const body = init.body ? JSON.parse(init.body) : {}
+    const json = (value, status = 200) => ({ ok: status < 400, status, async json() { return value } })
+    if (url.pathname === '/api/join' && method === 'POST') {
+      if (body.code !== state.code) return json({ ok: false, error: 'bad center code' }, 403)
+      const hostId = body.hostId || 'host-' + (++seq)
+      state.hosts[hostId] = { hostId, name: body.name, platform: body.platform, lastSeen: Date.now() }
+      return json({ ok: true, hostId })
+    }
+    if (url.pathname === '/api/heartbeat' && method === 'POST') {
+      if (!state.hosts[body.hostId]) return json({ ok: false, error: 'unknown host' }, 404)
+      state.hosts[body.hostId].lastSeen = Date.now()
+      return json({ ok: true, commands: state.commands[body.hostId] ? state.commands[body.hostId].splice(0) : [] })
+    }
+    if (url.pathname === '/api/result' && method === 'POST') {
+      state.results[body.id] = { ok: body.ok, data: body.data, error: body.error }
+      return json({ ok: true })
+    }
+    if (url.pathname === '/api/result') {
+      const found = state.results[url.searchParams.get('id')]
+      return json(found ? { ok: true, status: 'done', ...found } : { ok: true, status: 'pending' })
+    }
+    if (url.pathname === '/api/command' && method === 'POST') {
+      if (!state.hosts[body.hostId]) return json({ ok: false, error: 'unknown host' }, 404)
+      const id = 'cmd-' + (++seq)
+      ;(state.commands[body.hostId] ??= []).push({ id, type: body.type, payload: body.payload })
+      return json({ ok: true, id })
+    }
+    if (url.pathname === '/api/hosts') return json({ ok: true, hosts: Object.values(state.hosts) })
+    return json({ ok: false }, 404)
+  }
+  return { state, fetchImpl }
+}
+
+test('MMDB Remote center member joins, heartbeats and executes remote list/prompt commands', async () => {
+  const { createRemoteCenterMember } = await import('../remote-center.js')
+  const dir = await mkdtemp(join(tmpdir(), 'mmdb-center-member-'))
+  try {
+    const center = fakeRemoteCenter()
+    const calls = []
+    const controller = {
+      async list() { calls.push(['list']); return { items: [{ sessionId: 's1', cwd: '/w', running: false, updatedAt: 1 }] } },
+      async prompt(request) { calls.push(['prompt', request]); return { accepted: true } },
+      async cancel(request) { calls.push(['cancel', request]); return { accepted: true } },
+    }
+    const file = join(dir, 'remote-center.json')
+    const member = createRemoteCenterMember({ file, fetchImpl: center.fetchImpl, sessionController: controller, heartbeatMs: 50 })
+    assert.equal(member.getState().config, null)
+    const state = await member.saveConfig({ centerUrl: 'http://center.test/', code: 'CHANGE-ME-CENTER-CODE', name: 'test-host' })
+    assert.equal(state.config.centerUrl, 'http://center.test')
+    assert.equal(state.status.connected, true)
+    assert.ok(state.hostId)
+    const listPromise = member.request(state.hostId, 'sessions.list')
+    await member.tick()
+    assert.deepEqual(await listPromise, { items: [{ sessionId: 's1', cwd: '/w', running: false, agentAvailable: false, updatedAt: 1 }] })
+    const promptRequest = member.request(state.hostId, 'session.prompt', { sessionId: 's1', text: 'hello remote', mode: 'queue' })
+    await member.tick()
+    assert.deepEqual(await promptRequest, { accepted: true })
+    assert.equal(calls[1][1].content[0].text, 'hello remote')
+    assert.equal(typeof calls[1][1].requestId, 'string')
+    const saved = JSON.parse(await readFile(file, 'utf8'))
+    assert.equal(saved.hostId, state.hostId)
+    member.stop()
+    await assert.rejects(() => member.saveConfig({ centerUrl: 'http://center.test', code: 'wrong', name: 'x' }), /bad center code/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('MMDB Remote center rejects invalid configuration without changing a saved center', async () => {
+  const { normalizeRemoteCenterConfig } = await import('../remote-center.js')
+  assert.deepEqual(normalizeRemoteCenterConfig({ centerUrl: 'http://a.test:1/', code: 'c', name: 'n' }), { centerUrl: 'http://a.test:1', code: 'c', name: 'n' })
+  assert.throws(() => normalizeRemoteCenterConfig({ centerUrl: 'a.test', code: 'c' }), /must start with/)
+  assert.throws(() => normalizeRemoteCenterConfig({ centerUrl: 'http://a.test', code: '' }), /code is required/)
+  assert.throws(() => normalizeRemoteCenterConfig({ centerUrl: 'http://a.test', code: 'c', extra: 1 }), /unexpected/)
+})
+
+test('MMDB Remote center Python server API joins hosts, queues commands and returns results', async () => {
+  const { spawn } = await import('node:child_process')
+  const { createServer } = await import('node:net')
+  const dir = await mkdtemp(join(tmpdir(), 'mmdb-center-server-'))
+  const port = await new Promise((resolve, reject) => {
+    const probe = createServer()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => { const address = probe.address(); probe.close(() => resolve(address.port)) })
+  })
+  const child = spawn('python3', ['remote-assets/server.py', '--root', dir, '--port', String(port), '--bind', '127.0.0.1'], { cwd: process.cwd(), stdio: 'ignore' })
+  const base = `http://127.0.0.1:${port}`
+  const post = async (path, body) => {
+    const response = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    return { status: response.status, body: await response.json() }
+  }
+  try {
+    let up = false
+    for (let attempt = 0; attempt < 60 && !up; attempt++) {
+      try { up = (await fetch(base + '/health')).ok } catch { await new Promise(resolve => setTimeout(resolve, 100)) }
+    }
+    assert.equal(up, true, 'python center server did not start')
+    const bad = await post('/api/join', { code: 'nope', name: 'x' })
+    assert.equal(bad.status, 403)
+    const joined = await post('/api/join', { code: 'CHANGE-ME-CENTER-CODE', name: 'test-host', platform: 'test' })
+    assert.equal(joined.body.hostId.length > 0, true)
+    const hostId = joined.body.hostId
+    const hosts = await (await fetch(base + '/api/hosts')).json()
+    assert.equal(hosts.hosts.some(host => host.hostId === hostId && host.online === true), true)
+    const queued = await post('/api/command', { hostId, type: 'sessions.list', payload: {} })
+    assert.ok(queued.body.id)
+    const heartbeat = await post('/api/heartbeat', { hostId })
+    assert.equal(heartbeat.body.commands.length, 1)
+    assert.equal(heartbeat.body.commands[0].type, 'sessions.list')
+    assert.equal((await (await fetch(base + '/api/result?id=' + queued.body.id)).json()).status, 'pending')
+    await post('/api/result', { hostId, id: queued.body.id, ok: true, data: { items: [{ sessionId: 's1' }] } })
+    const result = await (await fetch(base + '/api/result?id=' + queued.body.id)).json()
+    assert.equal(result.status, 'done')
+    assert.equal(result.resultOk, true)
+    assert.deepEqual(result.data, { items: [{ sessionId: 's1' }] })
+  } finally {
+    child.kill('SIGTERM')
+    await rm(dir, { recursive: true, force: true })
+  }
+})

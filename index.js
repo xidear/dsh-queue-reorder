@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { runMechanicalChecks } from './approval-mechanical.js'
 import { createRemoteDeploymentManager } from './remote-deploy.js'
+import { createRemoteCenterMember } from './remote-center.js'
 
 const SERVICE_KEY = 'queueReorder'
 // Cordis uses this global symbol to recognise services whose methods read the
@@ -850,12 +851,29 @@ function assertSearchSessionsRequest(request) {
   }
 }
 
+function assertRemoteHostId(hostId) {
+  if (typeof hostId !== 'string' || hostId.length === 0) {
+    throw new TypeError('queueReorder: remote hostId must be a non-empty string')
+  }
+}
+
 export function createQueueReorderService(ctx, options = {}) {
   const macrosFile = options.macrosFile ?? defaultMacrosFile()
   const workspaceModelsFile = options.workspaceModelsFile ?? defaultWorkspaceModelsFile()
   const approvalReviewFile = options.approvalReviewFile ?? defaultApprovalReviewFile()
   const queueSubmitFile = options.queueSubmitFile ?? defaultQueueSubmitFile()
   const remoteDeployment = options.remoteDeployment ?? createRemoteDeploymentManager(options.remoteDeploymentOptions)
+  const remoteCenter = options.remoteCenter ?? createRemoteCenterMember({
+    file: options.remoteCenterFile,
+    fetchImpl: options.fetchImpl,
+    heartbeatMs: options.remoteCenterHeartbeatMs,
+    now: options.remoteCenterNow,
+    sessionController: {
+      list: (request, signal) => ctx.sessionController.list(request, signal),
+      prompt: (request, signal) => ctx.sessionController.prompt(request, signal),
+      cancel: (request, signal) => ctx.sessionController.cancel(request, signal),
+    },
+  })
   const approvalAnalyses = options.approvalAnalyses ?? new Map()
   let macrosCache
   let macroQueue = Promise.resolve()
@@ -1381,6 +1399,51 @@ export function createQueueReorderService(ctx, options = {}) {
     },
     deployRemoteDeployment() {
       return remoteDeployment.startDeploy()
+    },
+    getRemoteCenter() {
+      return remoteCenter.getState()
+    },
+    async setRemoteCenterConfig(request, signal) {
+      signal?.throwIfAborted?.()
+      return remoteCenter.saveConfig(request)
+    },
+    async getRemoteCenterHosts() {
+      return remoteCenter.fetchHosts()
+    },
+    async remoteCenterListSessions(request) {
+      assertRemoteHostId(request?.hostId)
+      return remoteCenter.request(request.hostId, 'sessions.list')
+    },
+    async remoteCenterSendPrompt(request, signal) {
+      signal?.throwIfAborted?.()
+      if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+        throw new TypeError('queueReorder: remote prompt request must be an object')
+      }
+      for (const key of Object.keys(request)) {
+        if (key !== 'hostId' && key !== 'sessionId' && key !== 'text' && key !== 'mode') {
+          throw new TypeError(`queueReorder: unexpected remote prompt request field "${key}"`)
+        }
+      }
+      assertRemoteHostId(request.hostId)
+      if (typeof request.sessionId !== 'string' || request.sessionId === '') throw new TypeError('queueReorder: remote prompt sessionId must be a non-empty string')
+      if (typeof request.text !== 'string' || request.text.trim() === '') throw new TypeError('queueReorder: remote prompt text must be non-empty')
+      return remoteCenter.request(request.hostId, 'session.prompt', {
+        sessionId: request.sessionId,
+        text: request.text,
+        mode: request.mode === 'steer' ? 'steer' : 'queue',
+      })
+    },
+    async remoteCenterCancelSession(request, signal) {
+      signal?.throwIfAborted?.()
+      assertRemoteHostId(request?.hostId)
+      if (typeof request?.sessionId !== 'string' || request.sessionId === '') throw new TypeError('queueReorder: remote cancel sessionId must be a non-empty string')
+      return remoteCenter.request(request.hostId, 'session.cancel', { sessionId: request.sessionId })
+    },
+    startRemoteCenter() {
+      remoteCenter.start()
+    },
+    stopRemoteCenter() {
+      remoteCenter.stop()
     },
     getApprovalAnalysis(request) {
       assertApprovalAnalysisRequest(request)
@@ -2249,6 +2312,12 @@ export function apply(ctx) {
   const approvalReviewFile = defaultApprovalReviewFile()
   const service = createQueueReorderService(ctx, { approvalAnalyses, approvalReviewFile })
   ctx.provide(SERVICE_KEY, service)
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => {
+      service.startRemoteCenter()
+      return () => service.stopRemoteCenter()
+    }, 'queue-reorder: remote center membership')
+  }
   installAutoPermissionDefaultBridge(ctx)
   const objectiveGuard = createObjectiveGuard(ctx)
   const warn = (message) => {

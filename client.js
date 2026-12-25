@@ -397,6 +397,61 @@ window.__ModuleLoader__.load({
       'remoteDeploy.log': '部署日志',
       'remoteDeploy.unreachable': '远端服务已启动，但本机打不开下载页：请检查域名解析、防火墙和端口放行。',
       'remoteDeploy.required': '请先填写域名和 SSH 账号',
+      'remoteCenter.title': '多机互联 · MMDB Remote 中心点',
+      'remoteCenter.desc': '多台 DSH 连同一个中心点：互相可见，可以打开对方的会话并发送消息，互相控制。',
+      'remoteCenter.centerUrl': '中心地址',
+      'remoteCenter.centerUrlHint': '已部署服务端的地址（http:// 或 https://，不带路径）',
+      'remoteCenter.code': '中心口令',
+      'remoteCenter.codeHint': '所有接入的 DSH 填同一个口令',
+      'remoteCenter.name': '本机名称',
+      'remoteCenter.nameHint': '在已连接列表里显示的名字（默认用本机 hostname）',
+      'remoteCenter.join': '加入中心点',
+      'remoteCenter.joining': '连接中…',
+      'remoteCenter.joined': '已加入中心点',
+      'remoteCenter.joinFailed': '加入失败：{message}',
+      'remoteCenter.copy': '复制连接文字',
+      'remoteCenter.copied': '已复制连接文字，直接发给其他 DSH',
+      'remoteCenter.copyFailed': '浏览器不允许自动复制，请手动选中下面的文字复制',
+      'remoteCenter.hostId': '主机 ID：{hostId}',
+      'remoteCenter.notConnected': '还没加入中心点',
+      'remoteCenter.hosts': '已连接的 DSH（{online}/{total} 在线）',
+      'remoteCenter.hostsLoading': '正在读取中心点的主机列表…',
+      'remoteCenter.hostsFailed': '读取主机列表失败：{message}',
+      'remoteCenter.noHosts': '还没有其他 DSH 加入这个中心点。把上面的连接文字复制给其他 DSH。',
+      'remoteCenter.self': '本机',
+      'remoteCenter.online': '在线',
+      'remoteCenter.offline': '离线',
+      'remoteCenter.openSessions': '查看会话',
+      'remoteCenter.sessionsOf': '{name} 的会话',
+      'remoteCenter.sessionsLoading': '正在读取这台 DSH 的会话…',
+      'remoteCenter.sessionsFailed': '读取会话失败：{message}',
+      'remoteCenter.noSessions': '这台 DSH 没有可见的会话。',
+      'remoteCenter.noTitle': '未命名会话',
+      'remoteCenter.running': '运行中',
+      'remoteCenter.idle': '空闲',
+      'remoteCenter.selectSession': '选这个会话',
+      'remoteCenter.selected': '已选中',
+      'remoteCenter.cancel': '停止当前回合',
+      'remoteCenter.cancelSent': '已请求停止',
+      'remoteCenter.promptPlaceholder': '给这台 DSH 的这个会话发消息…',
+      'remoteCenter.send': '发送到该 DSH',
+      'remoteCenter.sending': '发送中…',
+      'remoteCenter.promptSent': '已发送到 {name} 的会话',
+      'remoteCenter.promptFailed': '发送失败：{message}',
+      'remoteCenter.helpToggle': '帮助：如何部署中心点、其他机器如何连接',
+      'remoteCenter.help.deployTitle': '① 部署中心点（在一台机器上）',
+      'remoteCenter.help.deploy1': '这台机器安装 mmdb（dsh-queue-reorder）最新版。',
+      'remoteCenter.help.deploy2': '打开 DSH 设置 → DSH 增强 → 远程访问，填域名、预期端口（19393）、SSH 账号、SSH 端口、SSH 证书，点「一键部署 / 更新服务端」。',
+      'remoteCenter.help.deploy3': '部署成功后上面的下载页地址就是中心点地址；再加下面的「中心口令」就构成一套连接资料。',
+      'remoteCenter.help.connectTitle': '② 其他 DSH 连接中心点（每台都做）',
+      'remoteCenter.help.connect1': '装同一个 mmdb 版本，打开 设置 → DSH 增强 → 远程访问 → 多机互联。',
+      'remoteCenter.help.connect2': '填 中心地址、中心口令、本机名称，点「加入中心点」。',
+      'remoteCenter.help.connect3': '也可以点「复制连接文字」，把整段文字发给那台 DSH，照着做即可。',
+      'remoteCenter.help.controlTitle': '③ 互相控制',
+      'remoteCenter.help.control1': '加入后「已连接的 DSH」会列出所有在线机器，点「查看会话」。',
+      'remoteCenter.help.control2': '选一个会话 → 输入内容 → 「发送到该 DSH」，那台 DSH 的会话就会收到并执行。',
+      'remoteCenter.help.control3': '运行中的会话可以点「停止当前回合」。',
+      'remoteCenter.help.copyTitle': '连接资料（可复制发给其他 DSH）',
     }
 
     const en = {
@@ -732,6 +787,61 @@ window.__ModuleLoader__.load({
       'remoteDeploy.log': 'Deployment log',
       'remoteDeploy.unreachable': 'The remote service is up but this machine cannot open the page: check DNS, firewall and the port.',
       'remoteDeploy.required': 'Fill in the domain and SSH account first',
+      'remoteCenter.title': 'Multi-host · MMDB Remote center',
+      'remoteCenter.desc': 'Several DSH instances share one center: see each other, open their sessions and send prompts to control them.',
+      'remoteCenter.centerUrl': 'Center URL',
+      'remoteCenter.centerUrlHint': 'URL of the deployed server (http:// or https://, no path)',
+      'remoteCenter.code': 'Center code',
+      'remoteCenter.codeHint': 'All connected DSH instances use the same code',
+      'remoteCenter.name': 'This host name',
+      'remoteCenter.nameHint': 'Shown in the connected list (defaults to this machine hostname)',
+      'remoteCenter.join': 'Join center',
+      'remoteCenter.joining': 'Connecting…',
+      'remoteCenter.joined': 'Joined the center',
+      'remoteCenter.joinFailed': 'Join failed: {message}',
+      'remoteCenter.copy': 'Copy join text',
+      'remoteCenter.copied': 'Join text copied — send it to another DSH',
+      'remoteCenter.copyFailed': 'Clipboard unavailable; select the text below and copy it manually',
+      'remoteCenter.hostId': 'Host ID: {hostId}',
+      'remoteCenter.notConnected': 'Not joined to a center yet',
+      'remoteCenter.hosts': 'Connected DSH hosts ({online}/{total} online)',
+      'remoteCenter.hostsLoading': 'Reading the center host list…',
+      'remoteCenter.hostsFailed': 'Could not read the host list: {message}',
+      'remoteCenter.noHosts': 'No other DSH has joined this center yet. Copy the join text above to another DSH.',
+      'remoteCenter.self': 'this host',
+      'remoteCenter.online': 'online',
+      'remoteCenter.offline': 'offline',
+      'remoteCenter.openSessions': 'View sessions',
+      'remoteCenter.sessionsOf': 'Sessions of {name}',
+      'remoteCenter.sessionsLoading': 'Reading that DSH host sessions…',
+      'remoteCenter.sessionsFailed': 'Could not read sessions: {message}',
+      'remoteCenter.noSessions': 'That DSH host has no visible sessions.',
+      'remoteCenter.noTitle': 'Untitled session',
+      'remoteCenter.running': 'running',
+      'remoteCenter.idle': 'idle',
+      'remoteCenter.selectSession': 'Select this session',
+      'remoteCenter.selected': 'selected',
+      'remoteCenter.cancel': 'Stop current turn',
+      'remoteCenter.cancelSent': 'Stop requested',
+      'remoteCenter.promptPlaceholder': 'Send a message to this session on that DSH host…',
+      'remoteCenter.send': 'Send to this DSH',
+      'remoteCenter.sending': 'Sending…',
+      'remoteCenter.promptSent': 'Sent to {name} session',
+      'remoteCenter.promptFailed': 'Send failed: {message}',
+      'remoteCenter.helpToggle': 'Help: deploy a center and connect other machines',
+      'remoteCenter.help.deployTitle': '1. Deploy the center (on one machine)',
+      'remoteCenter.help.deploy1': 'Install the latest mmdb (dsh-queue-reorder) on this machine.',
+      'remoteCenter.help.deploy2': 'DSH Settings → DSH Better → Remote access; fill domain, port (19393), SSH user, SSH port, SSH key and click “One-click deploy / update server”.',
+      'remoteCenter.help.deploy3': 'After deploy, the download page URL above is the center URL; add the center code below and you have the join material.',
+      'remoteCenter.help.connectTitle': '2. Connect another DSH (on every machine)',
+      'remoteCenter.help.connect1': 'Install the same mmdb version, then DSH Settings → DSH Better → Remote access → Multi-host.',
+      'remoteCenter.help.connect2': 'Fill center URL, center code and host name, then click “Join center”.',
+      'remoteCenter.help.connect3': 'Or click “Copy join text” and send the whole text to that DSH.',
+      'remoteCenter.help.controlTitle': '3. Control each other',
+      'remoteCenter.help.control1': 'After joining, “Connected DSH hosts” lists all online machines; click “View sessions”.',
+      'remoteCenter.help.control2': 'Pick a session, type a message and click “Send to this DSH”; that session receives and runs it.',
+      'remoteCenter.help.control3': 'A running session can be stopped with “Stop current turn”.',
+      'remoteCenter.help.copyTitle': 'Join material (copy-paste to another DSH)',
     }
 
     const CSS = `
@@ -1605,6 +1715,32 @@ window.__ModuleLoader__.load({
       create: () => ({ parse: value => value }),
       jsonSchema: { type: 'object' },
     }
+    const remoteCenterResultCodec = macroResultCodec('RemoteCenter')
+    const remoteCenterHostsResultCodec = macroResultCodec('RemoteCenterHosts')
+    const remoteCenterConfigCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#RemoteCenterConfigRequest',
+      create: () => ({ parse: value => value }),
+      jsonSchema: { type: 'object' },
+    }
+    const remoteCenterSessionsCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#RemoteCenterSessionsRequest',
+      create: () => ({ parse: value => value }),
+      jsonSchema: { type: 'object' },
+    }
+    const remoteCenterPromptCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#RemoteCenterPromptRequest',
+      create: () => ({ parse: value => value }),
+      jsonSchema: { type: 'object' },
+    }
+    const remoteCenterCancelCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#RemoteCenterCancelRequest',
+      create: () => ({ parse: value => value }),
+      jsonSchema: { type: 'object' },
+    }
     const REMOTE_CONTRIBUTION = {
       package: PACKAGE,
       descriptors: [{
@@ -1906,6 +2042,87 @@ window.__ModuleLoader__.load({
         invocation: { kind: 'direct' },
         parameters: [],
         result: remoteDeploymentResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/getRemoteCenter`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'getRemoteCenter',
+        description: 'Read this DSH host MMDB Remote center configuration, host id and connection status.',
+        invocation: { kind: 'direct' },
+        parameters: [],
+        result: remoteCenterResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/setRemoteCenterConfig`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'setRemoteCenterConfig',
+        description: 'Persist the MMDB Remote center URL, shared code and host name, then join that center.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: remoteCenterConfigCodec,
+          strictCodec: remoteCenterConfigCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: remoteCenterResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/getRemoteCenterHosts`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'getRemoteCenterHosts',
+        description: 'List all DSH hosts registered at the MMDB Remote center with their online state.',
+        invocation: { kind: 'direct' },
+        parameters: [],
+        result: remoteCenterHostsResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/remoteCenterListSessions`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'remoteCenterListSessions',
+        description: 'Ask one connected DSH host for its session list through the MMDB Remote center.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: remoteCenterSessionsCodec,
+          strictCodec: remoteCenterSessionsCodec,
+        }],
+        result: remoteCenterResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/remoteCenterSendPrompt`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'remoteCenterSendPrompt',
+        description: 'Send a prompt into one session of another DSH host through the MMDB Remote center.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: remoteCenterPromptCodec,
+          strictCodec: remoteCenterPromptCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: remoteCenterResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/remoteCenterCancelSession`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'remoteCenterCancelSession',
+        description: 'Cancel the active turn of one session on another DSH host through the MMDB Remote center.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: remoteCenterCancelCodec,
+          strictCodec: remoteCenterCancelCodec,
+        }],
+        cancellation: { parameter: 'signal' },
+        result: remoteCenterResultCodec,
       }],
     }
 
@@ -4679,8 +4896,19 @@ window.__ModuleLoader__.load({
       log: 'dsh-queue-reorder-remoteLog',
       details: 'dsh-queue-reorder-remoteDetails',
     }
-    const BETTER_PANEL_CSS = [
-      '.dsh-queue-reorder-betterPanel{display:flex;flex-direction:column;gap:16px;max-width:880px;padding:4px 0 32px;}',
+    const ccc = {
+      wrap: 'dsh-queue-reorder-centerWrap',
+      section: 'dsh-queue-reorder-centerSection',
+      host: 'dsh-queue-reorder-centerHost',
+      hostName: 'dsh-queue-reorder-centerHostName',
+      tag: 'dsh-queue-reorder-centerTag',
+      meta: 'dsh-queue-reorder-centerMeta',
+      session: 'dsh-queue-reorder-centerSession',
+      textarea: 'dsh-queue-reorder-centerTextarea',
+      help: 'dsh-queue-reorder-centerHelp',
+      helpPre: 'dsh-queue-reorder-centerHelpPre',
+    }
+    const BETTER_PANEL_CSS = [      '.dsh-queue-reorder-betterPanel{display:flex;flex-direction:column;gap:16px;max-width:880px;padding:4px 0 32px;}',
       '.dsh-queue-reorder-betterHeader{display:flex;flex-direction:column;gap:4px;}',
       '.dsh-queue-reorder-betterTitle{margin:0;font-size:20px;font-weight:600;line-height:28px;color:var(--dsw-alias-label-primary);}',
       '.dsh-queue-reorder-betterSubtitle{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);}',
@@ -4708,6 +4936,16 @@ window.__ModuleLoader__.load({
       '.dsh-queue-reorder-remoteLink{color:var(--dsw-alias-state-business-primary);word-break:break-all;}',
       '.dsh-queue-reorder-remoteLog{max-height:200px;overflow:auto;margin:6px 0 10px;padding:8px 10px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);font-size:11px;line-height:16px;white-space:pre-wrap;color:var(--dsw-alias-label-secondary);}',
       '.dsh-queue-reorder-remoteDetails{margin-top:6px;}',
+      '.dsh-queue-reorder-centerWrap{display:flex;flex-direction:column;gap:8px;border-top:0.5px solid var(--dsw-alias-border-l2);margin-top:8px;padding-top:12px;}',
+      '.dsh-queue-reorder-centerSection{display:flex;flex-direction:column;gap:6px;}',
+      '.dsh-queue-reorder-centerHost{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:8px;}',
+      '.dsh-queue-reorder-centerHostName{font-weight:600;}',
+      '.dsh-queue-reorder-centerTag{font-size:11px;padding:1px 6px;border-radius:999px;background:var(--dsw-alias-bg-input);}',
+      '.dsh-queue-reorder-centerMeta{font-size:12px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-centerSession{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0;border-bottom:0.5px solid var(--dsw-alias-border-l1);font-size:12px;}',
+      '.dsh-queue-reorder-centerTextarea{width:100%;min-height:64px;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:inherit;font:inherit;font-size:13px;}',
+      '.dsh-queue-reorder-centerHelp{font-size:12px;line-height:20px;}',
+      '.dsh-queue-reorder-centerHelpPre{white-space:pre-wrap;word-break:break-word;background:var(--dsw-alias-bg-input);padding:8px;border-radius:6px;}',
     ].join('\n')
 
     function RemoteDeploymentControl(props) {
@@ -4855,6 +5093,272 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function remoteCenterInviteText(centerUrl, code, name) {
+      return [
+        '请把本机 DSH 接入 MMDB Remote 中心点：',
+        '中心地址：' + centerUrl,
+        '中心口令：' + code,
+        '本机名称：' + (name || '本机名'),
+        '步骤：设置 → DSH 增强 → 远程访问 → 多机互联 → 填上面三项 → 点击「加入中心点」。',
+        '加入后在「已连接的 DSH」里选任意一台在线机器 → 查看会话 → 选一个会话 → 输入内容 → 发送，即可控制那台 DSH。',
+      ].join('\n')
+    }
+
+    function RemoteCenterControl(props) {
+      const t = props.t
+      const [state, setState] = useState(null)
+      const [centerUrl, setCenterUrl] = useState('')
+      const [code, setCode] = useState('')
+      const [name, setName] = useState('')
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [busy, setBusy] = useState('')
+      const [hosts, setHosts] = useState(null)
+      const [hostsError, setHostsError] = useState('')
+      const [selectedHostId, setSelectedHostId] = useState('')
+      const [sessions, setSessions] = useState(null)
+      const [sessionsBusy, setSessionsBusy] = useState(false)
+      const [sessionsError, setSessionsError] = useState('')
+      const [targetSessionId, setTargetSessionId] = useState('')
+      const [promptText, setPromptText] = useState('')
+      const [promptBusy, setPromptBusy] = useState(false)
+      const [promptNotice, setPromptNotice] = useState('')
+      const [invite, setInvite] = useState('')
+      const idPrefix = useId()
+
+      useEffect(() => {
+        let alive = true
+        Promise.resolve(props.loadRemoteCenter()).then(
+          (value) => {
+            if (!alive) return
+            setState(value)
+            if (value !== null && value !== undefined && value.config !== null && value.config !== undefined) {
+              setCenterUrl(value.config.centerUrl)
+              setCode(value.config.code)
+              setName(value.config.name)
+            }
+          },
+          (failure) => { if (alive) setError(errorMessageOf(failure)) },
+        )
+        return () => { alive = false }
+      }, [])
+
+      const joined = state !== null && state !== undefined && typeof state.hostId === 'string' && state.hostId !== ''
+      const centerKey = state !== null && state !== undefined && state.config !== null && state.config !== undefined ? state.config.centerUrl : ''
+
+      useEffect(() => {
+        if (!joined) return undefined
+        let alive = true
+        const refresh = () => {
+          Promise.resolve(props.loadRemoteCenterHosts()).then(
+            (value) => {
+              if (!alive) return
+              setHosts(Array.isArray(value.hosts) ? value.hosts : [])
+              setHostsError('')
+            },
+            (failure) => { if (alive) setHostsError(errorMessageOf(failure)) },
+          )
+        }
+        refresh()
+        const timer = setInterval(refresh, 4000)
+        return () => { alive = false; clearInterval(timer) }
+      }, [joined, centerKey])
+
+      if (state === null) return h('p', { className: ccc.meta }, error === '' ? t('remoteCenter.hostsLoading') : t('remoteCenter.hostsFailed', { message: error }))
+
+      const joinCenter = async () => {
+        if (busy !== '') return
+        setBusy('join')
+        setError('')
+        setNotice('')
+        try {
+          const value = await props.saveRemoteCenter({ centerUrl, code, name })
+          setState(value)
+          if (value !== null && value !== undefined && value.config !== null && value.config !== undefined) {
+            setCenterUrl(value.config.centerUrl)
+            setCode(value.config.code)
+            setName(value.config.name)
+          }
+          setNotice(t('remoteCenter.joined'))
+        } catch (failure) {
+          setError(t('remoteCenter.joinFailed', { message: errorMessageOf(failure) }))
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const copyInvite = async () => {
+        const text = remoteCenterInviteText(centerUrl, code, name)
+        setInvite(text)
+        try {
+          if (navigator.clipboard !== undefined && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text)
+          }
+          setNotice(t('remoteCenter.copied'))
+        } catch {
+          setNotice(t('remoteCenter.copyFailed'))
+        }
+      }
+
+      const openSessions = async (hostId) => {
+        setSelectedHostId(hostId)
+        setSessions(null)
+        setSessionsError('')
+        setSessionsBusy(true)
+        setTargetSessionId('')
+        setPromptNotice('')
+        setPromptText('')
+        try {
+          const value = await props.listRemoteCenterSessions(hostId)
+          setSessions(Array.isArray(value.items) ? value.items : [])
+        } catch (failure) {
+          setSessionsError(t('remoteCenter.sessionsFailed', { message: errorMessageOf(failure) }))
+        } finally {
+          setSessionsBusy(false)
+        }
+      }
+
+      const sendPrompt = async () => {
+        if (promptBusy || targetSessionId === '' || promptText.trim() === '') return
+        setPromptBusy(true)
+        setPromptNotice('')
+        try {
+          await props.sendRemoteCenterPrompt({ hostId: selectedHostId, sessionId: targetSessionId, text: promptText })
+          setPromptText('')
+          setPromptNotice(t('remoteCenter.promptSent', { name: selectedHostName() }))
+        } catch (failure) {
+          setPromptNotice(t('remoteCenter.promptFailed', { message: errorMessageOf(failure) }))
+        } finally {
+          setPromptBusy(false)
+        }
+      }
+
+      const cancelSession = async (sessionId) => {
+        setPromptNotice('')
+        try {
+          await props.cancelRemoteCenterSession({ hostId: selectedHostId, sessionId })
+          setPromptNotice(t('remoteCenter.cancelSent'))
+        } catch (failure) {
+          setPromptNotice(t('remoteCenter.promptFailed', { message: errorMessageOf(failure) }))
+        }
+      }
+
+      function selectedHostName() {
+        const found = hosts === null ? null : hosts.find(host => host.hostId === selectedHostId)
+        return found === null || found === undefined ? selectedHostId : (found.name || found.hostId)
+      }
+
+      const field = (key, label, hint) => h('div', { className: rc.field, key },
+        h('label', { className: rc.label, htmlFor: idPrefix + '-' + key }, label),
+        h('input', {
+          id: idPrefix + '-' + key,
+          className: rc.input,
+          type: 'text',
+          value: key === 'centerUrl' ? centerUrl : key === 'code' ? code : name,
+          placeholder: hint,
+          onChange: (event) => {
+            const value = event.currentTarget.value
+            if (key === 'centerUrl') setCenterUrl(value)
+            else if (key === 'code') setCode(value)
+            else setName(value)
+          },
+        }),
+      )
+
+      const onlineCount = hosts === null ? 0 : hosts.filter(host => host.online === true).length
+      const helpText = remoteCenterInviteText(centerUrl || '（中心点地址）', code || '（中心口令）', name || '（本机名）')
+
+      return h('div', { className: ccc.wrap, 'data-mmdb-remote-center': '1' },
+        h('div', { className: rc.head },
+          h('div', { className: rc.title }, t('remoteCenter.title')),
+          h('div', { className: rc.desc }, t('remoteCenter.desc')),
+        ),
+        h('div', { className: rc.grid },
+          field('centerUrl', t('remoteCenter.centerUrl'), t('remoteCenter.centerUrlHint')),
+          field('code', t('remoteCenter.code'), t('remoteCenter.codeHint')),
+          field('name', t('remoteCenter.name'), t('remoteCenter.nameHint')),
+        ),
+        h('div', { className: rc.actions },
+          h('button', { type: 'button', className: rc.button + ' ' + rc.primary, disabled: busy === 'join', onClick: () => void joinCenter() },
+            busy === 'join' ? t('remoteCenter.joining') : t('remoteCenter.join'),
+          ),
+          h('button', { type: 'button', className: rc.button, onClick: () => void copyInvite() }, t('remoteCenter.copy')),
+        ),
+        error === '' ? null : h('p', { className: rc.error }, error),
+        notice === '' ? null : h('p', { className: rc.status }, notice),
+        h('p', { className: rc.status },
+          joined ? t('remoteCenter.hostId', { hostId: state.hostId }) + ' · ' + (state.config === null || state.config === undefined ? '' : state.config.centerUrl) : t('remoteCenter.notConnected'),
+        ),
+        invite === '' ? null : h('pre', { className: ccc.helpPre, 'data-mmdb-invite': '1' }, invite),
+        hosts === null ? null : h('div', { className: ccc.section },
+          h('div', { className: rc.label }, t('remoteCenter.hosts', { online: onlineCount, total: hosts.length })),
+          hostsError === '' ? null : h('p', { className: rc.error }, t('remoteCenter.hostsFailed', { message: hostsError })),
+          hosts.length === 0 ? h('p', { className: ccc.meta }, t('remoteCenter.noHosts')) : null,
+          hosts.length === 0 ? null : h('div', { className: ccc.section, 'data-mmdb-hosts': '1' },
+            hosts.map(host => h('div', { key: host.hostId, className: ccc.host, 'data-mmdb-host': host.hostId },
+              h('span', { className: ccc.hostName }, host.name || host.hostId),
+              host.hostId === state.hostId ? h('span', { className: ccc.tag }, t('remoteCenter.self')) : null,
+              h('span', { className: ccc.meta }, host.online === true ? t('remoteCenter.online') : t('remoteCenter.offline')),
+              host.platform ? h('span', { className: ccc.meta }, String(host.platform)) : null,
+              h('button', { type: 'button', className: rc.button, onClick: () => void openSessions(host.hostId) }, t('remoteCenter.openSessions')),
+            )),
+          ),
+        ),
+        selectedHostId === '' ? null : h('div', { className: ccc.section, 'data-mmdb-center-sessions': '1' },
+          h('div', { className: rc.label }, t('remoteCenter.sessionsOf', { name: selectedHostName() })),
+          sessionsBusy ? h('p', { className: ccc.meta }, t('remoteCenter.sessionsLoading')) : null,
+          sessionsError === '' ? null : h('p', { className: rc.error }, sessionsError),
+          sessions !== null && sessions.length === 0 ? h('p', { className: ccc.meta }, t('remoteCenter.noSessions')) : null,
+          sessions === null ? null : sessions.map(session => h('div', { key: session.sessionId, className: ccc.session, 'data-mmdb-center-session': session.sessionId },
+            h('span', null, session.title || (session.sessionId || '').slice(0, 8) || t('remoteCenter.noTitle')),
+            session.cwd ? h('span', { className: ccc.meta }, session.cwd) : null,
+            h('span', { className: ccc.meta }, session.running === true ? t('remoteCenter.running') : t('remoteCenter.idle')),
+            h('button', { type: 'button', className: rc.button, onClick: () => { setTargetSessionId(session.sessionId); setPromptNotice('') } },
+              session.sessionId === targetSessionId ? t('remoteCenter.selected') : t('remoteCenter.selectSession')),
+            session.running === true ? h('button', { type: 'button', className: rc.button, onClick: () => void cancelSession(session.sessionId) }, t('remoteCenter.cancel')) : null,
+          )),
+          targetSessionId === '' ? null : h('div', { className: ccc.section },
+            h('textarea', {
+              className: ccc.textarea,
+              'data-mmdb-center-prompt': '1',
+              value: promptText,
+              placeholder: t('remoteCenter.promptPlaceholder'),
+              onChange: (event) => setPromptText(event.currentTarget.value),
+            }),
+            h('div', { className: rc.actions },
+              h('button', { type: 'button', className: rc.button + ' ' + rc.primary, disabled: promptBusy || promptText.trim() === '', onClick: () => void sendPrompt() },
+                promptBusy ? t('remoteCenter.sending') : t('remoteCenter.send'),
+              ),
+            ),
+            promptNotice === '' ? null : h('p', { className: rc.status }, promptNotice),
+          ),
+        ),
+        h('details', { className: ccc.help },
+          h('summary', null, t('remoteCenter.helpToggle')),
+          h('h4', null, t('remoteCenter.help.deployTitle')),
+          h('ol', null,
+            h('li', null, t('remoteCenter.help.deploy1')),
+            h('li', null, t('remoteCenter.help.deploy2')),
+            h('li', null, t('remoteCenter.help.deploy3')),
+          ),
+          h('h4', null, t('remoteCenter.help.connectTitle')),
+          h('ol', null,
+            h('li', null, t('remoteCenter.help.connect1')),
+            h('li', null, t('remoteCenter.help.connect2')),
+            h('li', null, t('remoteCenter.help.connect3')),
+          ),
+          h('h4', null, t('remoteCenter.help.controlTitle')),
+          h('ol', null,
+            h('li', null, t('remoteCenter.help.control1')),
+            h('li', null, t('remoteCenter.help.control2')),
+            h('li', null, t('remoteCenter.help.control3')),
+          ),
+          h('h4', null, t('remoteCenter.help.copyTitle')),
+          h('pre', { className: ccc.helpPre }, helpText),
+        ),
+      )
+    }
+
     function DshBetterPanel(props) {
       const t = props.t
       return h('div', { className: 'dsh-queue-reorder-betterPanel', 'data-dsh-better-panel': '1' },
@@ -4875,6 +5379,7 @@ window.__ModuleLoader__.load({
         h('section', { className: 'dsh-queue-reorder-betterCard', 'data-mmdb-card': 'remote' },
           h('h2', { className: 'dsh-queue-reorder-betterCardTitle' }, t('dshBetter.section.remote')),
           h(RemoteDeploymentControl, props),
+          h(RemoteCenterControl, props),
         ),
         h('section', { className: 'dsh-queue-reorder-betterCard', 'data-mmdb-card': 'remote-enhancements' },
           h('h2', { className: 'dsh-queue-reorder-betterCardTitle' }, t('dshBetter.section.remoteEnhance')),
@@ -5521,7 +6026,15 @@ window.__ModuleLoader__.load({
           saveRemoteDeployment: async config => remoteValue(await queueRemote.setRemoteDeploymentConfig(config), 'save remote deployment'),
           deployRemoteDeployment: async () => remoteValue(await queueRemote.deployRemoteDeployment(), 'deploy remote deployment'),
         })
-        const dshBetterSettingsInjected = () => ({ ...approvalReviewInjected(), ...queueSubmitInjected(), ...remoteDeploymentInjected() })
+                const remoteCenterInjected = () => ({
+          loadRemoteCenter: async () => remoteValue(await queueRemote.getRemoteCenter(), 'load remote center'),
+          saveRemoteCenter: async config => remoteValue(await queueRemote.setRemoteCenterConfig(config), 'save remote center'),
+          loadRemoteCenterHosts: async () => remoteValue(await queueRemote.getRemoteCenterHosts(), 'load remote center hosts'),
+          listRemoteCenterSessions: async hostId => remoteValue(await queueRemote.remoteCenterListSessions({ hostId }), 'list remote center sessions'),
+          sendRemoteCenterPrompt: async request => remoteValue(await queueRemote.remoteCenterSendPrompt(request), 'send remote center prompt'),
+          cancelRemoteCenterSession: async request => remoteValue(await queueRemote.remoteCenterCancelSession(request), 'cancel remote center session'),
+        })
+        const dshBetterSettingsInjected = () => ({ ...approvalReviewInjected(), ...queueSubmitInjected(), ...remoteDeploymentInjected(), ...remoteCenterInjected() })
         const bundleConfigInjected = dshBetterSettingsInjected
         const workspaceModelInjected = () => ({
           loadWorkspaceModel: async workspaceId => remoteValue(

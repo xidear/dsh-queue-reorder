@@ -1012,6 +1012,134 @@ export const REMOTE_DEPLOYMENT_START_DESCRIPTOR = Object.freeze({
   result: remoteDeploymentResultCodec,
 })
 
+const remoteCenterResultCodec = macroResultCodec('RemoteCenter')
+const remoteCenterHostsResultCodec = macroResultCodec('RemoteCenterHosts')
+const remoteCenterConfigRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#RemoteCenterConfigRequest',
+  description: 'MMDB Remote center URL, shared code and this host name.',
+  create: () => ({ parse: value => value }),
+  jsonSchema: { type: 'object' },
+})
+const remoteCenterSessionsRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#RemoteCenterSessionsRequest',
+  description: 'Connected remote host whose sessions should be listed.',
+  create: () => ({ parse: value => value }),
+  jsonSchema: { type: 'object' },
+})
+const remoteCenterPromptRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#RemoteCenterPromptRequest',
+  description: 'Remote host, session and text for one prompt sent through the MMDB Remote center.',
+  create: () => ({ parse: value => value }),
+  jsonSchema: { type: 'object' },
+})
+const remoteCenterCancelRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#RemoteCenterCancelRequest',
+  description: 'Remote host and session whose active turn should be cancelled.',
+  create: () => ({ parse: value => value }),
+  jsonSchema: { type: 'object' },
+})
+
+export const REMOTE_CENTER_GET_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getRemoteCenter`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getRemoteCenter',
+  description: 'Read this DSH host MMDB Remote center configuration, host id and connection status.',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: remoteCenterResultCodec,
+})
+
+export const REMOTE_CENTER_SAVE_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/setRemoteCenterConfig`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'setRemoteCenterConfig',
+  description: 'Persist the MMDB Remote center URL, shared code and host name, then join that center.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Center URL, shared code and host name.',
+    wire: 'request',
+    source: 'json',
+    codec: remoteCenterConfigRequestCodec,
+    strictCodec: remoteCenterConfigRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: remoteCenterResultCodec,
+})
+
+export const REMOTE_CENTER_HOSTS_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/getRemoteCenterHosts`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'getRemoteCenterHosts',
+  description: 'List all DSH hosts registered at the MMDB Remote center with their online state.',
+  invocation: { kind: 'direct' },
+  parameters: [],
+  result: remoteCenterHostsResultCodec,
+})
+
+export const REMOTE_CENTER_SESSIONS_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/remoteCenterListSessions`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'remoteCenterListSessions',
+  description: 'Ask one connected DSH host for its session list through the MMDB Remote center.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Remote host whose sessions should be listed.',
+    wire: 'request',
+    source: 'json',
+    codec: remoteCenterSessionsRequestCodec,
+    strictCodec: remoteCenterSessionsRequestCodec,
+  }],
+  result: remoteCenterResultCodec,
+})
+
+export const REMOTE_CENTER_PROMPT_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/remoteCenterSendPrompt`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'remoteCenterSendPrompt',
+  description: 'Send a prompt into one session of another DSH host through the MMDB Remote center.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Remote host, session and prompt text.',
+    wire: 'request',
+    source: 'json',
+    codec: remoteCenterPromptRequestCodec,
+    strictCodec: remoteCenterPromptRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: remoteCenterResultCodec,
+})
+
+export const REMOTE_CENTER_CANCEL_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/remoteCenterCancelSession`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'remoteCenterCancelSession',
+  description: 'Cancel the active turn of one session on another DSH host through the MMDB Remote center.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Remote host and session to cancel.',
+    wire: 'request',
+    source: 'json',
+    codec: remoteCenterCancelRequestCodec,
+    strictCodec: remoteCenterCancelRequestCodec,
+  }],
+  cancellation: { parameter: 'signal' },
+  result: remoteCenterResultCodec,
+})
+
 export function createApprovalAnalysisRequestSchema() {
   return {
     parse(value) {
@@ -1167,9 +1295,16 @@ export const TYPERT = {
       APPROVAL_ANALYSIS_GET_DESCRIPTOR,
       QUEUE_SUBMIT_SETTINGS_GET_DESCRIPTOR,
       QUEUE_SUBMIT_SETTINGS_SET_DESCRIPTOR,
-      QUEUE_DELETE_MESSAGE_DESCRIPTOR,      REMOTE_DEPLOYMENT_GET_DESCRIPTOR,
+      QUEUE_DELETE_MESSAGE_DESCRIPTOR,
+      REMOTE_DEPLOYMENT_GET_DESCRIPTOR,
       REMOTE_DEPLOYMENT_SAVE_DESCRIPTOR,
-      REMOTE_DEPLOYMENT_START_DESCRIPTOR,    ]
-  },
+      REMOTE_DEPLOYMENT_START_DESCRIPTOR,
+      REMOTE_CENTER_GET_DESCRIPTOR,
+      REMOTE_CENTER_SAVE_DESCRIPTOR,
+      REMOTE_CENTER_HOSTS_DESCRIPTOR,
+      REMOTE_CENTER_SESSIONS_DESCRIPTOR,
+      REMOTE_CENTER_PROMPT_DESCRIPTOR,
+      REMOTE_CENTER_CANCEL_DESCRIPTOR,
+    ]  },
   model: { services: [], events: [], objects: [] },
 }
