@@ -274,7 +274,7 @@ test('steer promotes a parked item to the next claim front after an aborted turn
   assert.deepEqual(events[0].data.inserted.map(item => item.id), ['z', 'x', 'y'])
 })
 
-test('steer uses next-step when the turn is not aborted and rejects unavailable states', async () => {
+test('steer uses next-step when the turn is not aborted and converges when the row is already gone', async () => {
   const queue = ['x', 'y', 'z'].map(message)
   const step = []
   const agent = {
@@ -296,10 +296,50 @@ test('steer uses next-step when the turn is not aborted and rejects unavailable 
   assert.deepEqual(await service.steer({ sessionId: 's', itemId: 'z' }), { accepted: true })
   assert.deepEqual(queue.map(item => item.id), ['x', 'y'])
   assert.deepEqual(step.map(item => item.id), ['z'])
-  await assert.rejects(service.steer({ sessionId: 's', itemId: 'missing' }), /no longer pending/)
-  agent.status = 'idle'
-  await assert.rejects(service.steer({ sessionId: 's', itemId: 'x' }), /no longer accepts steering/)
+  // The native conversation layer treats a steer whose row left next-turn as
+  // converged; the plugin must not show a false "steering failed" toast.
+  assert.deepEqual(await service.steer({ sessionId: 's', itemId: 'missing' }), { accepted: true })
+  assert.deepEqual(queue.map(item => item.id), ['x', 'y'])
   await assert.rejects(service.steer({ sessionId: 's', itemId: 'x', extra: true }), /unexpected/)
+})
+
+test('steer after the turn ended runs that queued row now instead of failing', async () => {
+  const queue = ['a', 'b', 'c'].map(message)
+  const claimed = []
+  const events = []
+  const agent = {
+    status: 'idle',
+    inbox: {
+      get nextTurn() { return queue },
+      remove(id) {
+        const index = queue.findIndex(item => item.id === id)
+        if (index < 0) return false
+        queue.splice(index, 1)
+        return true
+      },
+    },
+    followup(messageToQueue) {
+      queue.push(messageToQueue)
+      claimed.push(...queue.splice(0, 1))
+    },
+    session: {
+      append(type, data) {
+        events.push({ type, data })
+        const next = queue.slice()
+        next.splice(data.start, data.removedCount ?? 0, ...data.inserted)
+        queue.splice(0, queue.length, ...next)
+      },
+    },
+  }
+  const service = createQueueReorderService({ sessionController: { async resolveAgent() { return { agent } } } })
+  assert.deepEqual(await service.steer({ sessionId: 's', itemId: 'c' }), { accepted: true })
+  assert.deepEqual(claimed.map(item => item.id), ['c'])
+  assert.deepEqual(queue.map(item => item.id), ['a', 'b'])
+  assert.equal(events.length, 2)
+  assert.equal(events[0].data.removedCount, 2)
+  assert.equal(events[0].data.start, 0)
+  assert.deepEqual(events[1].data.inserted.map(item => item.id), ['a', 'b'])
+  assert.equal(events[1].data.start, 0)
 })
 
 test('submitFirst wakes only the queue head when idle and steers it when running', async () => {
@@ -1133,6 +1173,50 @@ test('followup priority makes a new idle message start before an existing queue'
   const running = message('running')
   agent.followup(running)
   assert.deepEqual(queue.map(item => item.id), ['deferred', 'a', 'b', 'running'])
+  assert.equal(events.length, 0)
+})
+
+test('followup priority also applies while a stopped turn is settling', () => {
+  const queue = ['old-1', 'old-2'].map(message)
+  const newMessage = message('after-stop')
+  const events = []
+  const claimed = []
+  const agent = {
+    status: 'running',
+    // Stop aborts the live turn; the driver only returns to idle after it settles.
+    phase: { kind: 'running', abort: { signal: { aborted: true } } },
+    inbox: {
+      get nextTurn() { return queue },
+      get nextStep() { return [] },
+    },
+    followup(input) {
+      // The aborting driver latches the wake instead of claiming synchronously.
+      queue.push(input)
+    },
+    session: {
+      append(type, data) {
+        events.push({ type, data })
+        const next = queue.slice()
+        next.splice(data.start, data.removedCount ?? 0, ...data.inserted)
+        queue.splice(0, queue.length, ...next)
+      },
+    },
+  }
+  assert.equal(installFollowupPriority(agent), true)
+  agent.followup(newMessage)
+  assert.deepEqual(queue.map(item => item.id), ['after-stop', 'old-1', 'old-2'])
+  assert.equal(events.length, 2)
+  // The converged driver's first claim must take the just-typed message.
+  claimed.push(...queue.splice(0, 1))
+  assert.deepEqual(claimed.map(item => item.id), ['after-stop'])
+  assert.deepEqual(queue.map(item => item.id), ['old-1', 'old-2'])
+
+  // A normal running turn keeps appending to the tail without parking.
+  events.length = 0
+  agent.phase.abort.signal.aborted = false
+  const later = message('later')
+  agent.followup(later)
+  assert.deepEqual(queue.map(item => item.id), ['old-1', 'old-2', 'later'])
   assert.equal(events.length, 0)
 })
 
@@ -2849,6 +2933,65 @@ test('the double-Enter gate accepts only two consecutive plain Enter keydowns', 
     assert.equal(gate.keyDown(enter()), false)
     assert.equal(gate.keyDown(enter()), true)
   }
+})
+
+test('queue edit return keeps the original row as a placeholder and uses its current slot', async () => {
+  let entry
+  globalThis.window = { __ModuleLoader__: { load(value) { entry = value } } }
+  await import('../client.js?queue-edit-return')
+  const plugin = entry.factory(name => {
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { ImageLightbox() { return null } }
+    assert.equal(name, 'react')
+    return { createElement() { return null } }
+  })
+  const { queueEditReturnStep } = plugin.test
+  const row = id => ({ id, source: { kind: 'user', rpcId: id } })
+  const slot = () => ({
+    originalId: 'p',
+    baselinePendingIds: [],
+    baselineRpcIds: ['p', 'a', 'b'],
+    requestId: null,
+    placement: null,
+    createdAt: 100,
+  })
+
+  // Editing does not remove the row: it stays in next-turn (and can be reordered).
+  const edit = slot()
+  let queue = [row('p'), row('a'), row('b')]
+  assert.deepEqual(queueEditReturnStep(edit, queue, []), { kind: 'wait' })
+  queue = [row('p'), row('b'), row('a')]
+  assert.deepEqual(queueEditReturnStep(edit, queue, []), { kind: 'wait' })
+
+  // The edited submission arrives at the tail; replacing the placeholder puts it at
+  // the placeholder's *current* index (0 here), not at the index where editing began.
+  queue = [row('p'), row('b'), row('a'), row('n')]
+  const pending = [{ requestId: 'n', time: 200, placement: 'queued' }]
+  assert.deepEqual(queueEditReturnStep(edit, queue, pending), {
+    kind: 'return', originalId: 'p', targetId: 'n', desiredIndex: 0, currentIndex: 2, total: 3,
+  })
+
+  // A submission sent as a new turn / steer has no next-turn replacement row. Once its
+  // echo settles, the placeholder is removed instead of lingering as a duplicate.
+  const separate = slot()
+  queue = [row('p'), row('a')]
+  assert.deepEqual(queueEditReturnStep(separate, queue, [{ requestId: 'r', time: 200, placement: 'transcript' }], 1000), { kind: 'wait' })
+  assert.equal(separate.requestId, 'r')
+  assert.deepEqual(queueEditReturnStep(separate, queue, [], 1100), { kind: 'wait' })
+  assert.deepEqual(queueEditReturnStep(separate, queue, [], 1300), { kind: 'finish', removePlaceholder: true })
+
+  // If the placeholder was claimed/removed while the composer was being edited there
+  // is nothing left to replace: cancel the return rather than touching another row.
+  const claimed = slot()
+  assert.deepEqual(queueEditReturnStep(claimed, [row('a'), row('b')], []), { kind: 'cancel' })
+
+  // The submission echo can retire before this component sees it; a new rpcId in
+  // next-turn is still the edited submission and must return to the placeholder.
+  const late = { ...slot(), baselineRpcIds: ['p'] }
+  queue = [row('p'), row('n')]
+  assert.deepEqual(queueEditReturnStep(late, queue, []), {
+    kind: 'return', originalId: 'p', targetId: 'n', desiredIndex: 0, currentIndex: 0, total: 1,
+  })
+  assert.equal(late.requestId, 'n')
 })
 
 test('approval detail finds nested PTC dispatch calls by callId', async () => {

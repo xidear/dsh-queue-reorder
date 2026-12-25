@@ -1,5 +1,16 @@
 # 验证记录
 
+## 1.8.1：队列编辑占位、提前发送与“插话失败”误报修复（2026-12-25，macOS 严格隔离）
+
+- **严格隔离**：只在独立 worktree `make-my-dsh-better-queue-fix`（分支 `fix/queue-early-send`，基于 `5bd0341`）和独立 `DSH_HOME=.testhome-queue2/.dsh` 中操作。先复制 `~/.dsh` 的 `settings.yaml`/`.credentials.yaml`/`.env`/`profiles/web` 到该临时 home，再把 `dsh-queue-reorder` 链接指向 worktree；独立端口 `60372`、独立 headless Chromium（Playwright 1.65.1，1360×900）、独立浏览器上下文。全程未调用 `plugin_manager`、未改 `~/.dsh/profiles`、未重启/刷新已有 DSH；测试结束只停掉 60372 的隔离宿主。
+- **复现与根因**：三个排队消息中，编辑最后一条会把原项从 `next-turn` 移除，输入框内容被剪切后占位信息也丢失；此后重排时 UI 仍按旧的三项处理，而 Host 的 `next-turn` 已少了一项，`queueReorder/move` 返回 “queued message is no longer pending”，界面统一显示“调整顺序失败：这条消息可能已经开始发送。”。`queueReorder/steer` 则会在“同一往返中该项已被领取”或“turn 刚好结束”时抛错，界面显示“插话发送失败”。
+- **修复**：编辑时不再从 `next-turn` 移除原消息，而是把原队列行保留为占位（`data-queue-edit-placeholder`，显示“在输入框中编辑中…”）；取消草稿只去掉“编辑中”标记，原消息仍在队列。提交后插件识别新行的 requestId/rpcId，先移除占位，再把新行移到占位**当前**索引；空闲新回合 / steer 不在 next-turn 时，提交落地后移除占位。`queueReorder/steer` 对已离开 next-turn 的行按 DSH 原生口径收敛为成功；若 turn 已结束而该行仍在 next-turn，则像 `submitFirst` 一样让它单独启动下一回合；正常运行的 turn 仍走 next-step。
+- **提前发送**：`installFollowupPriority` 现在也覆盖“点了 Stop、aborted turn 还在收敛（running + signal.aborted）”的窗口——先停放旧队列，等新输入的消息先被领取后，再把旧队列放回其后；正常运行仍追加到队尾。目标守卫仍只在 `agent/inbox/claimed` 后把排队文本写进当前目标；本次增加的是 aborted 窗口的回归用例。
+- **单元测试（隔离 worktree）**：`DSH_HOME=... node test/plugin.test.mjs` **67 / 67 通过**（新增：占位在编辑时不消失、编辑期间重排后按新位置归还、空闲/steer 提交后释放占位、占位被领取时取消归还、idle 下 steer 的“立刻发送”、aborted 收敛期 followup 优先；并更新 steer 已离开队列的收敛断言）；`node --check client.js`、`node --check index.js` 通过。
+- **真实隔离 UI（DSH 0.3.0-rc.5）**：新建会话，运行中排队“占位甲/占位乙/占位丙”；编辑第三条后队列仍有 3 行、第三行带占位标记且显示 “Editing in composer…”；剪切输入框内容后仍为 3 行且标记消失；键盘下移第一行后顺序为“占位乙、占位甲、占位丙”，无 “Could not reorder”。再次编辑第三条并在尾部加“（改）”后提交：最终为“占位乙、占位甲、占位丙（改）”，无旧“占位丙”重复行，读屏提示 “Edited message returned to its original queue position: 3 of 3”，控制台错误 0。
+- **真实隔离 UI 的插话**：排队两条后点击第一条的 “Steer queued message”：`queueReorder/steer` 返回 200，该行离开队列，另一条保留，页面无 “Steering failed”，控制台错误 0。
+- **证据/范围**：截图 `.testhome-queue2/scenario-placeholder.png`、`.testhome-queue2/scenario-steer.png`（未提交）；以上只在隔离环境验证。当前已加载的 DSH 插件未重载/未更新，需用户之后自行刷新才看到修复。
+
 ## 1.7.0 追加：DSH 0.3.0-rc.5 兼容检查（2026-12-24）
 
 - 发布差异：官方仓库 compare `dsh-v0.3.0-rc.4...dsh-v0.3.0-rc.5` 共 7 个提交，实质行为变更 2 个：`a4b3f482 fix(pwsh): accept an omitted description at execution while keeping the model schema strict`、`258e1bd9 fix(ui-tool): keep a shell result moved to a background job generic instead of reporting it as done`；其余为测试或发布提交。

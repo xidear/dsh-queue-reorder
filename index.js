@@ -240,6 +240,31 @@ function reorderSplice(queue, from, to) {
   return { target: 'next-turn', start, removedCount, inserted, outcome: 'canceled' }
 }
 
+/**
+ * Submit one queued message as the next turn without letting its siblings ride
+ * along. `followup()` wakes synchronously and the first claim takes next-turn's
+ * head, so park the siblings durably and restore them behind the chosen message
+ * (or at the front when the wake already claimed it).
+ */
+function wakeQueuedMessageAlone(agent, message, rest) {
+  if (rest.length > 0) {
+    agent.session.append('agent/inbox/spliced', {
+      target: 'next-turn', start: 0, removedCount: rest.length, inserted: [], outcome: 'canceled',
+    })
+  }
+  try {
+    agent.followup(message)
+  } finally {
+    const pending = agent.inbox.nextTurn
+    const position = pending.findIndex(candidate => candidate.id === message.id)
+    if (rest.length > 0) {
+      agent.session.append('agent/inbox/spliced', {
+        target: 'next-turn', start: position === -1 ? 0 : position + 1, removedCount: 0, inserted: rest, outcome: 'canceled',
+      })
+    }
+  }
+}
+
 function defaultMacrosFile() {
   const home = process.env.DSH_HOME || path.join(homedir(), '.dsh')
   return path.join(home, 'better-tools', 'macros.json')
@@ -1148,12 +1173,22 @@ export function createQueueReorderService(ctx, options = {}) {
       if (found.error !== undefined) throw found.error
       signal?.throwIfAborted()
       const agent = found.agent
-      if (agent.status !== 'running') throw new Error('queueReorder: current turn no longer accepts steering')
       const queue = agent.inbox.nextTurn
       const message = queue.find(candidate => candidate.id === request.itemId)
-      if (message === undefined) throw new Error('queueReorder: queued message is no longer pending')
+      // DSH's conversation layer treats a steer whose row already left
+      // next-turn as converged. Do the same: it was claimed or steered in the
+      // same round-trip, and an error toast here would be a false alarm.
+      if (message === undefined) return { accepted: true }
+      if (agent.status !== 'running') {
+        // The turn ended between the click and this request. "Send" still means
+        // send now, so run this row as the next turn instead of failing.
+        const rest = queue.filter(candidate => candidate.id !== message.id)
+        if (agent.inbox.remove(message.id) === false) return { accepted: true }
+        wakeQueuedMessageAlone(agent, message, rest)
+        return { accepted: true }
+      }
       const removed = agent.inbox.remove(request.itemId)
-      if (removed === false) throw new Error('queueReorder: queued message is no longer pending')
+      if (removed === false) return { accepted: true }
       agent.steer(message)
       const parked = agent.inbox.nextTurn.findIndex(candidate => candidate.id === request.itemId)
       if (parked > 0) {
@@ -1181,27 +1216,7 @@ export function createQueueReorderService(ctx, options = {}) {
           agent.session.append('agent/inbox/spliced', reorderSplice(agent.inbox.nextTurn, parked, 0))
         }
       } else {
-        // followup() wakes synchronously, and that first claim takes the head of
-        // next-turn. Park the remaining rows with direct durable splices (not
-        // removals, which would emit discarded events) so the chosen head is
-        // claimed alone. Put them back behind it, or at the front if the wake
-        // already claimed the head.
-        if (rest.length > 0) {
-          agent.session.append('agent/inbox/spliced', {
-            target: 'next-turn', start: 0, removedCount: rest.length, inserted: [], outcome: 'canceled',
-          })
-        }
-        try {
-          agent.followup(message)
-        } finally {
-          const pending = agent.inbox.nextTurn
-          const position = pending.findIndex(candidate => candidate.id === message.id)
-          if (rest.length > 0) {
-            agent.session.append('agent/inbox/spliced', {
-              target: 'next-turn', start: position === -1 ? 0 : position + 1, removedCount: 0, inserted: rest, outcome: 'canceled',
-            })
-          }
-        }
+        wakeQueuedMessageAlone(agent, message, rest)
       }
       return { accepted: true }
     },
@@ -1536,7 +1551,11 @@ export function installFollowupPriority(agent) {
   agent.followup = function followupBeforePendingQueue(message) {
     const inbox = agent.inbox
     const queue = inbox?.nextTurn
-    if (agent.status !== 'idle' || !Array.isArray(queue) || queue.length === 0
+    // A Stop leaves the turn running until it settles. followup() during that
+    // window latches a wake that later claims the old queue head first, so
+    // treat it like idle: the just-typed message must still run first.
+    const settlingAfterAbort = agent.status === 'running' && agent.phase?.abort?.signal?.aborted === true
+    if ((agent.status !== 'idle' && !settlingAfterAbort) || !Array.isArray(queue) || queue.length === 0
       || queue.some(candidate => candidate.id === message?.id)) {
       return original.call(agent, message)
     }

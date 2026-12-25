@@ -83,6 +83,7 @@ window.__ModuleLoader__.load({
       'queue.edit.composerFailed': '回到输入框编辑失败：请重试；输入框已有内容不会丢失。',
       'queue.edit.composerBusy': '输入框正在发送消息，请发送完成后再编辑。',
       'queue.edit.composerDone': '已回到输入框，可继续编辑后发送',
+      'queue.edit.placeholder': '在输入框中编辑中…',
       'queue.editReturned': '已把编辑后的消息放回原位置：第 {position} 条，共 {total} 条',
       'queue.dragHandle': '拖动调整第 {position} 条排队消息（共 {total} 条）',
       'queue.dragHint': '拖动调整顺序，或用上下方向键移动',
@@ -473,6 +474,7 @@ window.__ModuleLoader__.load({
       'queue.edit.composerFailed': 'Could not move this message into the composer. Try again; your current draft is preserved.',
       'queue.edit.composerBusy': 'The composer is sending a message. Try editing again when it finishes.',
       'queue.edit.composerDone': 'Moved to the composer for editing',
+      'queue.edit.placeholder': 'Editing in composer…',
       'queue.editReturned': 'Edited message returned to its original queue position: {position} of {total}',
       'queue.dragHandle': 'Drag queued message {position} of {total} to reorder',
       'queue.dragHint': 'Drag to reorder, or use the up and down arrow keys',
@@ -862,6 +864,7 @@ window.__ModuleLoader__.load({
 .dsh-queue-reorder-rowWithHandle{gap:8px;padding-left:5px;}
 .dsh-queue-reorder-row + .dsh-queue-reorder-row{box-shadow:inset 0 1px 0 var(--dsw-alias-border-l1);}
 .dsh-queue-reorder-rowDragging{position:relative;z-index:1;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 1px var(--dsw-alias-state-business-primary),0 6px 16px color-mix(in srgb,var(--dsw-alias-label-primary) 14%,transparent);}
+.dsh-queue-reorder-rowEditing{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);}
 .dsh-queue-reorder-handle{display:grid;flex:none;place-items:center;width:22px;height:28px;padding:0;border:none;border-radius:999px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:grab;touch-action:none;}
 .dsh-queue-reorder-handle:active{cursor:grabbing;}
 .dsh-queue-reorder-handle:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));outline-offset:-2px;}
@@ -1047,6 +1050,7 @@ window.__ModuleLoader__.load({
       row: 'dsh-queue-reorder-row',
       rowWithHandle: 'dsh-queue-reorder-rowWithHandle',
       rowDragging: 'dsh-queue-reorder-rowDragging',
+      rowEditing: 'dsh-queue-reorder-rowEditing',
       pendingRow: 'dsh-queue-reorder-pendingRow',
       handle: 'dsh-queue-reorder-handle',
       attachments: 'dsh-queue-reorder-attachments',
@@ -2232,14 +2236,75 @@ window.__ModuleLoader__.load({
       ))
     }
 
-    // Editing a queued message removes it from the queue and puts its content in the
-    // composer. Remember where it came from so the edited submission can return to that
-    // slot instead of landing at the tail of the queue.
+    // Editing puts the message's content in the composer but leaves the original row in
+    // next-turn as a placeholder, so queue length and order stay in sync with the Host.
+    // When the edited submission arrives at the tail, replace that placeholder in place.
     const pendingQueueEditReturns = new Map()
 
     function queueRowRpcId(row) {
       const source = row?.source
       return source?.kind === 'user' && typeof source.rpcId === 'string' && source.rpcId !== '' ? source.rpcId : null
+    }
+
+    // One step of the edit-return state machine. It keeps the Host queue and the
+    // visible placeholder authoritative while the composer is being edited:
+    //   wait   -> the placeholder stays; the edited submission is not identifiable yet
+    //   return -> remove the placeholder and move the new row to its current index
+    //   finish -> the submission already went to next-step / a new turn (or was claimed)
+    //   cancel -> the placeholder itself was claimed, steered or removed while editing
+    function queueEditReturnStep(slot, queue, pendingSubmissions, now = Date.now()) {
+      if (slot.requestId === null) {
+        const candidate = pendingSubmissions.find(submission => (
+          submission.time >= slot.createdAt && !slot.baselinePendingIds.includes(submission.requestId)
+        ))
+        if (candidate !== undefined) {
+          slot.requestId = candidate.requestId
+          slot.placement = candidate.placement
+        }
+      }
+      const placeholderIndex = queue.findIndex(row => row.id === slot.originalId)
+      let target
+      if (slot.requestId !== null) {
+        target = queue.find(row => queueRowRpcId(row) === slot.requestId)
+      } else {
+        // DSH may retire a queued submission echo before this component observes
+        // it. A brand-new rpcId in next-turn is that same edited submission.
+        target = queue.find(row => {
+          const rpcId = queueRowRpcId(row)
+          return rpcId !== null && !slot.baselineRpcIds.includes(rpcId)
+        })
+        if (target !== undefined) {
+          slot.requestId = queueRowRpcId(target)
+          slot.placement = 'queued'
+        }
+      }
+      if (slot.requestId === null) return placeholderIndex < 0 ? { kind: 'cancel' } : { kind: 'wait' }
+      if (target === undefined) {
+        if (slot.placement !== null && slot.placement !== 'queued') {
+          // A new turn or steer has no next-turn row. Give an aborted-turn steer a
+          // brief chance to land in next-turn, then release the placeholder so it
+          // cannot be claimed as a second copy later.
+          if (slot.missingSince === undefined) slot.missingSince = now
+          if (now - slot.missingSince < 200) return { kind: 'wait' }
+          return { kind: 'finish', removePlaceholder: placeholderIndex >= 0 }
+        }
+        if (pendingSubmissions.some(submission => submission.requestId === slot.requestId)) return { kind: 'wait' }
+        if (slot.missingSince === undefined) slot.missingSince = now
+        if (now - slot.missingSince < 1200) return { kind: 'wait' }
+        return { kind: 'finish', removePlaceholder: placeholderIndex >= 0 }
+      }
+      if (placeholderIndex < 0) return { kind: 'finish', removePlaceholder: false }
+      const remaining = queue.filter(row => row.id !== slot.originalId)
+      const desiredIndex = Math.max(0, Math.min(placeholderIndex, remaining.length - 1))
+      const currentIndex = remaining.findIndex(row => row.id === target.id)
+      return {
+        kind: 'return',
+        originalId: slot.originalId,
+        targetId: target.id,
+        desiredIndex,
+        currentIndex,
+        total: remaining.length,
+      }
     }
 
     const DOUBLE_ENTER_WINDOW_MS = 600
@@ -2369,9 +2434,13 @@ window.__ModuleLoader__.load({
       const composerDraft = composer?.draft ?? ''
       const composerAttachmentCount = composer?.attachmentIds?.length ?? 0
       const composerPhase = composer?.phase ?? 'plain'
+      const activeEditSlot = pendingQueueEditReturns.get(sessionId)
+      const editingId = activeEditSlot !== undefined && activeEditSlot.requestId === null
+        ? activeEditSlot.originalId
+        : null
       const canSubmitFirst = queueMutable && queue.length > 0 && composer !== undefined
         && composerPhase === 'plain' && composerDraft.trim() === '' && composerAttachmentCount === 0
-        && busy === null && moving === null && drag === null && !submittingFirst
+        && busy === null && moving === null && drag === null && !submittingFirst && editingId === null
 
       useEffect(() => {
         if (rowCount === 0 && !collapsed) setCollapsed(true)
@@ -2439,65 +2508,46 @@ window.__ModuleLoader__.load({
         }
       }, [moveQueueItem, notify, queue, t])
 
-      // After a queued message has been moved into the composer, its edited submission
-      // arrives at the tail of next-turn. Identify that new row by its request id (or,
-      // as a fallback, by an rpcId that was not in the queue before editing) and move
-      // it back to the slot the edited message originally occupied.
+      // Editing leaves the original row in next-turn as a placeholder and appends the
+      // content to the composer. Once the edited submission is accepted, replace that
+      // placeholder with the new row at the placeholder's *current* queue position.
       useEffect(() => {
         const slot = pendingQueueEditReturns.get(sessionId)
         if (slot === undefined) return undefined
-        const candidate = pendingSubmissions.find(submission => (
-          submission.time >= slot.createdAt && !slot.baselinePendingIds.includes(submission.requestId)
-        ))
-        if (candidate !== undefined) {
-          if (slot.requestId === null) {
-            slot.requestId = candidate.requestId
-            slot.placement = candidate.placement
-          }
-          if (slot.requestId === candidate.requestId && candidate.placement !== 'queued') {
-            // Sent as a new turn (idle) or steered into the running turn: there is no next-turn row to move.
-            pendingQueueEditReturns.delete(sessionId)
-            setEditReturnNonce(value => value + 1)
-            return undefined
-          }
+        const step = queueEditReturnStep(slot, queue, pendingSubmissions)
+        if (step.kind === 'wait') {
+          if (slot.requestId === null) return undefined
+          const timer = setTimeout(() => setEditReturnNonce(value => value + 1), 400)
+          return () => clearTimeout(timer)
         }
-        let target
-        if (slot.requestId !== null) {
-          target = queue.find(row => queueRowRpcId(row) === slot.requestId)
-          if (target === undefined) {
-            if (!pendingSubmissions.some(submission => submission.requestId === slot.requestId)) {
-              if (slot.missingSince === undefined) {
-                slot.missingSince = Date.now()
-                const timer = setTimeout(() => setEditReturnNonce(value => value + 1), 800)
-                return () => clearTimeout(timer)
-              }
-              if (Date.now() - slot.missingSince > 5000) {
-                pendingQueueEditReturns.delete(sessionId)
-                setEditReturnNonce(value => value + 1)
-              } else {
-                const timer = setTimeout(() => setEditReturnNonce(value => value + 1), 600)
-                return () => clearTimeout(timer)
-              }
-            }
-            return undefined
-          }
-        } else {
-          target = queue.find(row => {
-            const rpcId = queueRowRpcId(row)
-            return rpcId !== null && !slot.baselineRpcIds.includes(rpcId)
-          })
-          if (target === undefined) return undefined
-          slot.requestId = queueRowRpcId(target)
-        }
-        const desiredIndex = Math.max(0, Math.min(queue.length - 1, slot.index))
-        const currentIndex = queue.findIndex(row => row.id === target.id)
         pendingQueueEditReturns.delete(sessionId)
         setEditReturnNonce(value => value + 1)
-        const message = t('queue.editReturned', { position: desiredIndex + 1, total: queue.length })
-        if (currentIndex === desiredIndex) setAnnouncement(message)
-        else void requestMove(target.id, desiredIndex, message)
+        if (step.kind === 'cancel') return undefined
+        if (step.kind === 'finish') {
+          if (step.removePlaceholder) {
+            void updateQueue(step.originalId, { kind: 'remove' }).catch((error) => {
+              console.warn('dsh-queue-reorder: edit placeholder was already gone', error)
+            })
+          }
+          return undefined
+        }
+        const message = t('queue.editReturned', { position: step.desiredIndex + 1, total: step.total })
+        void (async () => {
+          try {
+            await updateQueue(step.originalId, { kind: 'remove' })
+          } catch (error) {
+            // The placeholder may have been claimed between the plan and this call.
+            console.warn('dsh-queue-reorder: edit placeholder was already gone', error)
+          }
+          try {
+            if (step.currentIndex !== step.desiredIndex) await moveQueueItem(step.targetId, step.desiredIndex)
+            setAnnouncement(message)
+          } catch (error) {
+            console.warn('dsh-queue-reorder: could not return the edited message to its queue slot', error)
+          }
+        })()
         return undefined
-      }, [editReturnNonce, pendingSubmissions, queue, requestMove, sessionId, t])
+      }, [editReturnNonce, pendingSubmissions, queue, moveQueueItem, updateQueue, sessionId, t])
 
       // If the user clears the composer instead of submitting the restored message, forget the
       // saved slot so a later unrelated message is not moved into it. `armed` waits until we have
@@ -2531,12 +2581,12 @@ window.__ModuleLoader__.load({
 
       const moveToComposer = useCallback(async (row) => {
         if (composer === undefined) return
+        if (pendingQueueEditReturns.has(sessionId)) return
         if (composer.phase !== 'plain' && composer.phase !== 'claimed') {
           notify('error', t('queue.edit.composerBusy'))
           return
         }
         setBusy(row.id)
-        const originalIndex = queue.findIndex(candidate => candidate.id === row.id)
         let prepared = null
         let attached = false
         try {
@@ -2548,20 +2598,19 @@ window.__ModuleLoader__.load({
           if (prepared.text !== '' && !appendToDraft(prepared.text)) {
             throw new Error('the composer refused the restored text')
           }
-          await updateQueue(row.id, { kind: 'remove' })
-          if (originalIndex >= 0) {
-            pendingQueueEditReturns.set(sessionId, {
-              index: originalIndex,
-              originalId: row.id,
-              baselinePendingIds: pendingSubmissions.map(submission => submission.requestId),
-              baselineRpcIds: queue.map(queueRowRpcId).filter(rpcId => rpcId !== null),
-              requestId: null,
-              placement: null,
-              missingSince: undefined,
-              createdAt: Date.now(),
-            })
-            setEditReturnNonce(value => value + 1)
-          }
+          // The row stays in next-turn as a placeholder. Submit the edited text as a
+          // normal message; the effect below replaces this placeholder with it.
+          pendingQueueEditReturns.set(sessionId, {
+            originalId: row.id,
+            baselinePendingIds: pendingSubmissions.map(submission => submission.requestId),
+            baselineRpcIds: queue.map(queueRowRpcId).filter(rpcId => rpcId !== null),
+            requestId: null,
+            placement: null,
+            missingSince: undefined,
+            armed: false,
+            createdAt: Date.now(),
+          })
+          setEditReturnNonce(value => value + 1)
           focusComposer()
           setAnnouncement(t('queue.edit.composerDone'))
         } catch (error) {
@@ -2571,7 +2620,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(current => current === row.id ? null : current)
         }
-      }, [addAttachmentsToDraft, appendToDraft, composer, focusComposer, notify, pendingSubmissions, prepareQueueDraft, queue, sessionId, t, updateQueue])
+      }, [addAttachmentsToDraft, appendToDraft, composer, focusComposer, notify, pendingSubmissions, prepareQueueDraft, queue, sessionId, t])
 
       const steerItem = useCallback(async (itemId) => {
         setBusy(itemId)
@@ -2795,14 +2844,16 @@ window.__ModuleLoader__.load({
       const rows = displayQueue.map((row, displayIndex) => {
         const attachments = queueAttachments(row.content)
         const editInComposer = canEditQueueInComposer(row.content)
+        const isEditing = row.id === editingId
         const steerHint = running ? undefined : t('queue.steer.unavailable')
         const showHandle = showHandles
         const isDragging = drag !== null && drag.itemId === row.id
-        const className = [css.row, showHandle ? css.rowWithHandle : '', isDragging ? css.rowDragging : ''].filter(Boolean).join(' ')
+        const className = [css.row, showHandle ? css.rowWithHandle : '', isDragging ? css.rowDragging : '', isEditing ? css.rowEditing : ''].filter(Boolean).join(' ')
         return h('li', {
           key: row.id,
           className,
           'data-queue-row': row.id,
+          'data-queue-edit-placeholder': isEditing ? '' : undefined,
           'data-queue-index': String(displayIndex),
           'data-flip-key': `row:${row.id}`,
         },
@@ -2825,13 +2876,14 @@ window.__ModuleLoader__.load({
             ellipsis: true,
           })),
           queueMutable && h('div', { className: css.actions },
+            isEditing && h('span', { className: css.status, role: 'status' }, t('queue.edit.placeholder')),
             h('button', {
               key: 'edit',
               type: 'button',
               className: css.action,
               'aria-label': t('queue.edit'),
               title: editInComposer ? t('queue.edit.composerHint') : t('queue.edit.unsupported'),
-              disabled: busy !== null || moving !== null || drag !== null || !editInComposer,
+              disabled: busy !== null || moving !== null || drag !== null || !editInComposer || editingId !== null,
               onClick: () => { void moveToComposer(row) },
             }, h(EditIcon)),
             h('button', {
@@ -2840,7 +2892,7 @@ window.__ModuleLoader__.load({
               className: css.action,
               'aria-label': t('queue.remove'),
               title: t('queue.remove'),
-              disabled: busy !== null || moving !== null || drag !== null,
+              disabled: busy !== null || moving !== null || drag !== null || isEditing,
               onClick: () => { void applyAction(row.id, { kind: 'remove' }, t('queue.removeFailed')) },
             }, h(TrashIcon)),
             h('button', {
@@ -2849,7 +2901,7 @@ window.__ModuleLoader__.load({
               className: css.action,
               'aria-label': t('queue.steer'),
               title: steerHint ?? t('queue.steer'),
-              disabled: busy !== null || moving !== null || drag !== null || !running,
+              disabled: busy !== null || moving !== null || drag !== null || !running || isEditing,
               onClick: () => { void steerItem(row.id) },
             }, h(SendIcon)),
           ),
@@ -6251,7 +6303,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, queueEditReturnStep, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY },
     }
   },
 })
