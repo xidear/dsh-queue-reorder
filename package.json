@@ -1,6 +1,6 @@
 {
   "name": "dsh-queue-reorder",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "DSH better tools: bidirectional queue drag reorder with smooth FLIP animation, clickable queue image thumbnails that open the shared lightbox, drag reorder of images already attached to the composer draft, double-Enter submit of the first queued message, composer editing of any queued message (plain text, images or files) that returns it to its original queue slot without losing the current draft, direct deletion of wrong chat replies or user turns without starting a turn (with one idempotent retry), editing submitted user messages with explicit clear-following-turns or fork-new-session resend choices, session search, prompt macros, active-objective guard, Auto review option in DSH's native new-session default permission, plain-language approval cards for commands and common tools with AI script analysis and concrete argument previews, risk hints and automatic read-only plugin listing grants, and defensive security wording. Plus MMDB Remote center: multiple DSH hosts join one center and control each other's sessions, with built-in deployment and connection help.",
   "license": "MIT",
   "repository": {

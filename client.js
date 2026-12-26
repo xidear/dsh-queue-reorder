@@ -111,7 +111,6 @@ window.__ModuleLoader__.load({
       'message.editSending': '正在重新发送…',
       'message.editEmpty': '消息内容不能为空。',
       'message.editFailed': '重新发送失败：{reason}',
-      'message.editRewound': '已清除后续内容，并重新发送了这条消息',
       'message.editForked': '已在新分叉会话中重新发送',
       'message.editRunning': '生成中：清除后续会先停止当前生成；排队消息会保留。',
       'message.editNoContent': '暂时读不到这条消息的内容，请刷新后重试。',
@@ -520,7 +519,6 @@ window.__ModuleLoader__.load({
       'message.editSending': 'Resending…',
       'message.editEmpty': 'The message cannot be empty.',
       'message.editFailed': 'Could not resend: {reason}',
-      'message.editRewound': 'Cleared the following turns and resent the message',
       'message.editForked': 'Resent in a new forked session',
       'message.editRunning': 'While generating, clearing the following turns stops the current generation. Queued messages are kept.',
       'message.editNoContent': 'Could not read this message right now. Refresh and try again.',
@@ -6167,8 +6165,6 @@ window.__ModuleLoader__.load({
           if (mode === 'fork') {
             notify('info', t('message.editForked'))
             if (result?.childId) openSession(result.childId)
-          } else {
-            notify('info', t('message.editRewound'))
           }
           setOpen(false)
         } catch (failure) {
