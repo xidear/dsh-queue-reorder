@@ -416,7 +416,7 @@ window.__ModuleLoader__.load({
       'remoteDeploy.unreachable': '远端服务已启动，但本机打不开下载页：请检查域名解析、防火墙和端口放行。',
       'remoteDeploy.required': '请先填写域名和 SSH 账号',
       'remoteCenter.title': '多机互联 · MMDB Remote 中心点',
-      'remoteCenter.desc': '多台 DSH 连同一个中心点：互相可见，可以打开对方的会话并发送消息，互相控制。',
+      'remoteCenter.desc': '多台 DSH 共用一个中心点。加入后在左侧导航的「远程会话」里查看所有机器的会话、读对话并直接回复。',
       'remoteCenter.centerUrl': '中心地址',
       'remoteCenter.centerUrlHint': '已部署服务端的地址（http:// 或 https://，不带路径）',
       'remoteCenter.code': '中心口令',
@@ -466,10 +466,68 @@ window.__ModuleLoader__.load({
       'remoteCenter.help.connect2': '填 中心地址、中心口令、本机名称，点「加入中心点」。',
       'remoteCenter.help.connect3': '也可以点「复制连接文字」，把整段文字发给那台 DSH，照着做即可。',
       'remoteCenter.help.controlTitle': '③ 互相控制',
-      'remoteCenter.help.control1': '加入后「已连接的 DSH」会列出所有在线机器，点「查看会话」。',
-      'remoteCenter.help.control2': '选一个会话 → 输入内容 → 「发送到该 DSH」，那台 DSH 的会话就会收到并执行。',
+      'remoteCenter.help.control1': '加入后点左侧导航的「远程会话」：本机和所有在线 DSH 的会话按主机分组列在左边。',
+      'remoteCenter.help.control2': '选一个会话就能在右边看完整对话（工具调用可展开），在底部输入框直接发消息；本机会话会用 DSH 原生会话页打开。',
       'remoteCenter.help.control3': '运行中的会话可以点「停止当前回合」。',
       'remoteCenter.help.copyTitle': '连接资料（可复制发给其他 DSH）',
+      'remoteCenter.openRemoteSessions': '打开远程会话',
+      'remoteCenter.openRemoteSessionsHint': '所有 DSH 的会话和对话内容在左侧导航的「远程会话」里；这里是连接设置。',
+      'remoteSession.panel': '远程会话',
+      'remoteSession.pageDesc': '本机和已连接 DSH 的会话都在这里：选一个会话就能看对话、发消息、停止回合。',
+      'remoteSession.hostsOnline': '{online}/{total} 台在线',
+      'remoteSession.refreshAll': '刷新全部',
+      'remoteSession.refreshTranscript': '刷新对话',
+      'remoteSession.searchPlaceholder': '搜索会话标题、目录或 ID',
+      'remoteSession.loadingCenter': '正在读取连接状态…',
+      'remoteSession.centerFailed': '读取连接状态失败：{message}',
+      'remoteSession.notJoined': '还没加入中心点。',
+      'remoteSession.settingsPath': '打开 设置 → DSH 增强 → 远程访问 → 多机互联，填中心地址和口令并点「加入中心点」。',
+      'remoteSession.loadingHosts': '正在读取已连接的主机…',
+      'remoteSession.hostsFailed': '读取主机列表失败：{message}',
+      'remoteSession.noHosts': '还没有已连接的主机。',
+      'remoteSession.self': '本机',
+      'remoteSession.online': '在线',
+      'remoteSession.offline': '离线',
+      'remoteSession.sessionsLoading': '正在读取会话…',
+      'remoteSession.sessionsFailed': '读取会话失败：{message}',
+      'remoteSession.retry': '重试',
+      'remoteSession.noSessions': '这台 DSH 没有可见会话。',
+      'remoteSession.noMatch': '没有匹配的会话。',
+      'remoteSession.oldHost': '这台主机还没升级到最新版，未回传会话标题；请在那台 DSH 更新 mmdb 后再刷新。',
+      'remoteSession.showMoreCount': '共 {total} 个会话，显示最近 {shown} 个；输入关键字可缩小范围。',
+      'remoteSession.collapseAll': '折叠全部主机',
+      'remoteSession.expandAll': '展开全部主机',
+      'remoteSession.hostCount': '{n} 个会话',
+      'remoteSession.expandHost': '展开 {name} 的会话',
+      'remoteSession.collapseHost': '折叠 {name} 的会话',
+      'remoteSession.noWorkspace': '未归入工作区',
+      'remoteSession.updatedAt': '更新于 {time}',
+      'remoteSession.cachedHint': '本地缓存 15 秒；过期后自动在后台刷新',
+      'remoteSession.untitled': '未命名会话',
+      'remoteSession.running': '运行中',
+      'remoteSession.openLocal': '用本机 DSH 原生会话页打开',
+      'remoteSession.pickTitle': '从左侧选一个会话',
+      'remoteSession.pickHint': '本机会话会用 DSH 原生会话页打开；其他机器的会话会在这里显示对话内容，也可以直接发消息。',
+      'remoteSession.loadingTranscript': '正在读取对话…',
+      'remoteSession.transcriptFailed': '读取对话失败：{message}',
+      'remoteSession.emptyTranscript': '这个会话还没有可显示的消息。',
+      'remoteSession.loadOlder': '加载更早的消息',
+      'remoteSession.loadingOlder': '正在加载更早的消息…',
+      'remoteSession.you': '你',
+      'remoteSession.assistant': 'DSH',
+      'remoteSession.toolCall': '工具调用 · {name}',
+      'remoteSession.toolResult': '工具结果',
+      'remoteSession.toolFailed': '工具结果（失败）',
+      'remoteSession.media': '附件 ×{n}',
+      'remoteSession.inputPlaceholder': '给这个会话发消息…（Enter 发送，Shift+Enter 换行）',
+      'remoteSession.send': '发送',
+      'remoteSession.sending': '发送中…',
+      'remoteSession.sent': '已发送；回复稍后会自动刷新。',
+      'remoteSession.sendFailed': '发送失败：{message}',
+      'remoteSession.stop': '停止当前回合',
+      'remoteSession.stopping': '正在停止…',
+      'remoteSession.stopped': '已请求停止。',
+      'remoteSession.stopFailed': '停止失败：{message}',
     }
 
     const en = {
@@ -824,7 +882,7 @@ window.__ModuleLoader__.load({
       'remoteDeploy.unreachable': 'The remote service is up but this machine cannot open the page: check DNS, firewall and the port.',
       'remoteDeploy.required': 'Fill in the domain and SSH account first',
       'remoteCenter.title': 'Multi-host · MMDB Remote center',
-      'remoteCenter.desc': 'Several DSH instances share one center: see each other, open their sessions and send prompts to control them.',
+      'remoteCenter.desc': 'Several DSH instances share one center. After joining, the sidebar entry “Remote sessions” lists every host and lets you read a conversation and reply in it.',
       'remoteCenter.centerUrl': 'Center URL',
       'remoteCenter.centerUrlHint': 'URL of the deployed server (http:// or https://, no path)',
       'remoteCenter.code': 'Center code',
@@ -874,10 +932,68 @@ window.__ModuleLoader__.load({
       'remoteCenter.help.connect2': 'Fill center URL, center code and host name, then click “Join center”.',
       'remoteCenter.help.connect3': 'Or click “Copy join text” and send the whole text to that DSH.',
       'remoteCenter.help.controlTitle': '3. Control each other',
-      'remoteCenter.help.control1': 'After joining, “Connected DSH hosts” lists all online machines; click “View sessions”.',
-      'remoteCenter.help.control2': 'Pick a session, type a message and click “Send to this DSH”; that session receives and runs it.',
+      'remoteCenter.help.control1': 'After joining, open “Remote sessions” in the sidebar: local and online DSH sessions are grouped by host on the left.',
+      'remoteCenter.help.control2': 'Pick a session to read the transcript on the right (tool calls expand) and message it from the box at the bottom; local sessions open in the native DSH conversation.',
       'remoteCenter.help.control3': 'A running session can be stopped with “Stop current turn”.',
       'remoteCenter.help.copyTitle': 'Join material (copy-paste to another DSH)',
+      'remoteCenter.openRemoteSessions': 'Open remote sessions',
+      'remoteCenter.openRemoteSessionsHint': 'All DSH sessions and transcripts live in the sidebar entry “Remote sessions”; this is the connection setup.',
+      'remoteSession.panel': 'Remote sessions',
+      'remoteSession.pageDesc': 'Local and connected DSH sessions in one place: pick one to read the conversation, send a message and stop a turn.',
+      'remoteSession.hostsOnline': '{online}/{total} hosts online',
+      'remoteSession.refreshAll': 'Refresh all',
+      'remoteSession.refreshTranscript': 'Refresh chat',
+      'remoteSession.searchPlaceholder': 'Search session title, folder or id',
+      'remoteSession.loadingCenter': 'Reading connection state…',
+      'remoteSession.centerFailed': 'Could not read connection state: {message}',
+      'remoteSession.notJoined': 'Not joined to a center yet.',
+      'remoteSession.settingsPath': 'Open Settings → DSH Better → Remote access → Multi-host, fill the center URL and code, then click “Join center”.',
+      'remoteSession.loadingHosts': 'Reading connected hosts…',
+      'remoteSession.hostsFailed': 'Could not read the host list: {message}',
+      'remoteSession.noHosts': 'No connected hosts yet.',
+      'remoteSession.self': 'this host',
+      'remoteSession.online': 'online',
+      'remoteSession.offline': 'offline',
+      'remoteSession.sessionsLoading': 'Reading sessions…',
+      'remoteSession.sessionsFailed': 'Could not read sessions: {message}',
+      'remoteSession.retry': 'Retry',
+      'remoteSession.noSessions': 'This DSH host has no visible sessions.',
+      'remoteSession.noMatch': 'No matching sessions.',
+      'remoteSession.oldHost': 'This host has not been updated yet and sent no session titles. Update mmdb on that DSH and refresh.',
+      'remoteSession.showMoreCount': '{total} sessions; showing the newest {shown}. Type a keyword to narrow the list.',
+      'remoteSession.collapseAll': 'Collapse all hosts',
+      'remoteSession.expandAll': 'Expand all hosts',
+      'remoteSession.hostCount': '{n} sessions',
+      'remoteSession.expandHost': 'Expand sessions of {name}',
+      'remoteSession.collapseHost': 'Collapse sessions of {name}',
+      'remoteSession.noWorkspace': 'No workspace',
+      'remoteSession.updatedAt': 'Updated {time}',
+      'remoteSession.cachedHint': 'Cached for 15 seconds; expired data refreshes in the background',
+      'remoteSession.untitled': 'Untitled session',
+      'remoteSession.running': 'running',
+      'remoteSession.openLocal': 'Open in the native local DSH conversation',
+      'remoteSession.pickTitle': 'Pick a session on the left',
+      'remoteSession.pickHint': 'Local sessions open in the native DSH conversation; sessions on other machines show their transcript here and can be messaged directly.',
+      'remoteSession.loadingTranscript': 'Reading the conversation…',
+      'remoteSession.transcriptFailed': 'Could not read the conversation: {message}',
+      'remoteSession.emptyTranscript': 'This session has no visible messages yet.',
+      'remoteSession.loadOlder': 'Load older messages',
+      'remoteSession.loadingOlder': 'Loading older messages…',
+      'remoteSession.you': 'You',
+      'remoteSession.assistant': 'DSH',
+      'remoteSession.toolCall': 'Tool call · {name}',
+      'remoteSession.toolResult': 'Tool result',
+      'remoteSession.toolFailed': 'Tool result (failed)',
+      'remoteSession.media': 'Attachments ×{n}',
+      'remoteSession.inputPlaceholder': 'Message this session… (Enter sends, Shift+Enter for a newline)',
+      'remoteSession.send': 'Send',
+      'remoteSession.sending': 'Sending…',
+      'remoteSession.sent': 'Sent; the reply will refresh automatically.',
+      'remoteSession.sendFailed': 'Send failed: {message}',
+      'remoteSession.stop': 'Stop current turn',
+      'remoteSession.stopping': 'Stopping…',
+      'remoteSession.stopped': 'Stop requested.',
+      'remoteSession.stopFailed': 'Stop failed: {message}',
     }
 
     const CSS = `
@@ -1802,6 +1918,12 @@ window.__ModuleLoader__.load({
       create: () => ({ parse: value => value }),
       jsonSchema: { type: 'object' },
     }
+    const remoteCenterHistoryCodec = {
+      mode: 'strict',
+      typeSymbol: 'dsh-queue-reorder#RemoteCenterHistoryRequest',
+      create: () => ({ parse: value => value }),
+      jsonSchema: { type: 'object' },
+    }
     const remoteCenterPromptCodec = {
       mode: 'strict',
       typeSymbol: 'dsh-queue-reorder#RemoteCenterPromptRequest',
@@ -2178,6 +2300,21 @@ window.__ModuleLoader__.load({
           source: 'json',
           codec: remoteCenterSessionsCodec,
           strictCodec: remoteCenterSessionsCodec,
+        }],
+        result: remoteCenterResultCodec,
+      }, {
+        id: `${PACKAGE}#queueReorder/remoteCenterReadSession`,
+        service: 'queueReorder',
+        namespace: 'queueReorder',
+        method: 'remoteCenterReadSession',
+        description: 'Read a read-only transcript page from one session on a connected DSH host through the MMDB Remote center.',
+        invocation: { kind: 'direct' },
+        parameters: [{
+          name: 'request',
+          wire: 'request',
+          source: 'json',
+          codec: remoteCenterHistoryCodec,
+          strictCodec: remoteCenterHistoryCodec,
         }],
         result: remoteCenterResultCodec,
       }, {
@@ -5237,8 +5374,743 @@ window.__ModuleLoader__.load({
         '中心口令：' + code,
         '本机名称：' + (name || '本机名'),
         '步骤：设置 → DSH 增强 → 远程访问 → 多机互联 → 填上面三项 → 点击「加入中心点」。',
-        '加入后在「已连接的 DSH」里选任意一台在线机器 → 查看会话 → 选一个会话 → 输入内容 → 发送，即可控制那台 DSH。',
+        '加入后点左侧导航的「远程会话」→ 选任意一台 DSH 的会话 → 在右边看对话、在底部直接发消息或停止当前回合。',
       ].join('\n')
+    }
+
+    const REMOTE_SESSIONS_PANEL = 'mmdb-remote-sessions'
+    const REMOTE_SESSION_ROW_LIMIT = 60
+    const REMOTE_SESSIONS_CSS = [
+      '.dsh-queue-reorder-remotePage{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;overflow:hidden;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;}',
+      '.dsh-queue-reorder-remotePage *{box-sizing:border-box;}',
+      '.dsh-queue-reorder-remoteHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:calc(20px + var(--dsh-frame-top-clearance,0px)) 24px 14px;border-bottom:0.5px solid var(--dsw-alias-border-l2);}',
+      '.dsh-queue-reorder-remoteHead h1{margin:0;font-size:20px;font-weight:600;line-height:28px;}',
+      '.dsh-queue-reorder-remoteHead p{margin:3px 0 0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteHeadActions{display:flex;align-items:center;gap:12px;flex:none;padding-top:4px;}',
+      '.dsh-queue-reorder-remoteMetric{font-size:12px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;}',
+      '.dsh-queue-reorder-remoteBody{display:flex;flex:1;min-height:0;min-width:0;}',
+      '.dsh-queue-reorder-remoteSide{display:flex;flex-direction:column;width:clamp(260px,30%,360px);min-width:0;min-height:0;border-right:0.5px solid var(--dsw-alias-border-l2);}',
+      '.dsh-queue-reorder-remoteSearchWrap{display:flex;align-items:center;gap:6px;padding:12px 12px 6px;}',
+      '.dsh-queue-reorder-remoteSearch{flex:1;min-width:0;height:34px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font-size:13px;}',
+      '.dsh-queue-reorder-remoteSearch:focus-visible,.dsh-queue-reorder-remoteTextarea:focus-visible,.dsh-queue-reorder-remoteButton:focus-visible,.dsh-queue-reorder-remoteSession:focus-visible,.dsh-queue-reorder-remoteHostHead:focus-visible,.dsh-queue-reorder-remoteWorkspaceHead:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px;}',
+      '.dsh-queue-reorder-remoteHostList{flex:1;min-height:0;overflow:auto;padding:0 8px 20px;}',
+      '.dsh-queue-reorder-remoteHostSection{display:flex;flex-direction:column;gap:2px;margin-bottom:10px;}',
+      '.dsh-queue-reorder-remoteHostHead{display:flex;align-items:center;gap:6px;position:sticky;top:0;z-index:1;width:100%;padding:8px 4px 5px;border:0;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:600;text-align:left;cursor:pointer;}',
+      '.dsh-queue-reorder-remoteHostHead:hover{background:var(--dsw-alias-interactive-bg-hover);}',
+      '.dsh-queue-reorder-remoteHostChevron{display:inline-block;flex:none;width:12px;color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:1;transition:transform .12s ease;}',
+      '.dsh-queue-reorder-remoteHostChevronOpen{transform:rotate(90deg);}',
+      '.dsh-queue-reorder-remoteHostBody{display:flex;flex-direction:column;gap:2px;}',
+      '.dsh-queue-reorder-remoteHostBody[hidden]{display:none;}',
+      '.dsh-queue-reorder-remoteWorkspaceList{display:flex;flex-direction:column;gap:2px;}',
+      '.dsh-queue-reorder-remoteWorkspace{display:flex;flex-direction:column;gap:2px;margin-left:2px;padding-left:8px;border-left:1px solid var(--dsw-alias-border-l2);}',
+      '.dsh-queue-reorder-remoteWorkspaceHead{display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;width:100%;padding:5px 4px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;text-align:left;cursor:pointer;}',
+      '.dsh-queue-reorder-remoteWorkspaceHead:hover{background:var(--dsw-alias-interactive-bg-hover);}',
+      '.dsh-queue-reorder-remoteWorkspaceChevron{display:inline-block;flex:none;width:10px;color:var(--dsw-alias-label-tertiary);font-size:9px;line-height:1;transition:transform .12s ease;}',
+      '.dsh-queue-reorder-remoteWorkspaceChevronOpen{transform:rotate(90deg);}',
+      '.dsh-queue-reorder-remoteWorkspaceName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--dsw-alias-label-primary);}',
+      '.dsh-queue-reorder-remoteWorkspaceCount{flex:none;font-size:11px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteWorkspacePath{flex-basis:100%;min-width:0;padding-left:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteWorkspaceBody{display:flex;flex-direction:column;gap:2px;padding-left:10px;}',
+      '.dsh-queue-reorder-remoteWorkspaceBody[hidden]{display:none;}',
+      '.dsh-queue-reorder-remoteHostHeadName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dsh-queue-reorder-remoteBadge{flex:none;padding:0 6px;border-radius:999px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-tertiary);font-size:10px;font-weight:500;line-height:17px;}',
+      '.dsh-queue-reorder-remoteHostMeta{flex:none;margin-left:auto;font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteDot{flex:none;width:6px;height:6px;border-radius:999px;background:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteDotOn{background:var(--dsw-alias-state-success-primary);}',
+      '.dsh-queue-reorder-remoteSession{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;}',
+      '.dsh-queue-reorder-remoteSession:hover{background:var(--dsw-alias-interactive-bg-hover);}',
+      '.dsh-queue-reorder-remoteSession[aria-current="true"]{background:var(--dsw-alias-interactive-bg-hover);}',
+      '.dsh-queue-reorder-remoteSessionTop{display:flex;align-items:flex-start;gap:6px;width:100%;}',
+      '.dsh-queue-reorder-remoteSessionTitle{flex:1;min-width:0;font-size:13px;font-weight:500;line-height:18px;color:var(--dsw-alias-label-primary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;}',
+      '.dsh-queue-reorder-remoteSessionMeta{font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.dsh-queue-reorder-remoteRunTag{flex:none;padding:0 5px;border-radius:999px;background:var(--dsw-alias-state-success-secondary);color:var(--dsw-alias-state-success-primary);font-size:10px;font-weight:500;line-height:17px;}',
+      '.dsh-queue-reorder-remoteNote{margin:4px 4px 8px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteError{margin:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;}',
+      '.dsh-queue-reorder-remoteLoading{margin:8px 4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteConversation{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;}',
+      '.dsh-queue-reorder-remoteWelcome{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px;text-align:center;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteWelcomeMark{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:999px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteWelcome h2{margin:4px 0 0;font-size:16px;font-weight:600;color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteWelcome p{margin:0;max-width:460px;font-size:12px;line-height:20px;}',
+      '.dsh-queue-reorder-remoteConvHead{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:0.5px solid var(--dsw-alias-border-l2);}',
+      '.dsh-queue-reorder-remoteConvTitleWrap{flex:1;min-width:0;}',
+      '.dsh-queue-reorder-remoteConvTitle{margin:0;font-size:15px;font-weight:600;line-height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.dsh-queue-reorder-remoteConvMeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:2px;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteConvMeta>span{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+      '.dsh-queue-reorder-remoteConvActions{display:flex;flex:none;align-items:center;gap:8px;}',
+      '.dsh-queue-reorder-remoteTranscript{flex:1;min-height:0;overflow:auto;padding:14px 20px 24px;}',
+      '.dsh-queue-reorder-remoteOlderRow{display:flex;justify-content:center;padding-bottom:12px;}',
+      '.dsh-queue-reorder-remoteThread{display:flex;flex-direction:column;gap:14px;max-width:860px;margin:0 auto;}',
+      '.dsh-queue-reorder-remoteMessage{display:flex;flex-direction:column;gap:4px;max-width:100%;}',
+      '.dsh-queue-reorder-remoteMessageRole{font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteMessageUser{align-self:flex-end;max-width:min(88%,720px);padding:10px 14px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform);}',
+      '.dsh-queue-reorder-remoteMessageAssistant{align-self:stretch;padding:2px 2px 0;}',
+      '.dsh-queue-reorder-remoteMessageText{font-size:13px;line-height:21px;white-space:pre-wrap;overflow-wrap:anywhere;}',
+      '.dsh-queue-reorder-remoteMessageNote{font-size:11px;color:var(--dsw-alias-label-tertiary);}',
+      '.dsh-queue-reorder-remoteTool{border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);padding:6px 10px;font-size:12px;}',
+      '.dsh-queue-reorder-remoteTool summary{cursor:pointer;color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteToolBody{margin:6px 0 2px;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/17px ui-monospace,Menlo,monospace;color:var(--dsw-alias-label-secondary);}',
+      '.dsh-queue-reorder-remoteComposer{flex:none;border-top:0.5px solid var(--dsw-alias-border-l2);padding:12px 20px 16px;}',
+      '.dsh-queue-reorder-remoteComposerInner{display:flex;align-items:flex-end;gap:8px;max-width:860px;margin:0 auto;}',
+      '.dsh-queue-reorder-remoteTextarea{flex:1;min-height:44px;max-height:160px;resize:vertical;padding:9px 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;}',
+      '.dsh-queue-reorder-remoteButton{display:inline-flex;align-items:center;justify-content:center;flex:none;min-height:32px;padding:0 12px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer;}',
+      '.dsh-queue-reorder-remoteButton:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}',
+      '.dsh-queue-reorder-remoteButton:disabled{opacity:.45;cursor:default;}',
+      '.dsh-queue-reorder-remoteButtonPrimary{border-color:var(--dsw-alias-state-business-primary);background:var(--dsw-alias-state-business-primary);color:#fff;}',
+    ].join('\n')
+
+    function RemoteSessionsIcon(props) {
+      const size = typeof props?.size === 'number' && props.size > 0 ? props.size : 16
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+        h('circle', { cx: 12, cy: 12, r: 9 }),
+        h('path', { d: 'M3 12h18' }),
+        h('path', { d: 'M12 3c2.6 3.2 4 6.2 4 9s-1.4 5.8-4 9c-2.6-3.2-4-6.2-4-9s1.4-5.8 4-9z' }),
+      )
+    }
+
+    function remoteSessionRowTitle(session, t) {
+      return session !== null && session !== undefined && typeof session.title === 'string' && session.title.trim() !== ''
+        ? session.title : t('remoteSession.untitled')
+    }
+
+    function remoteSessionFirstPrompt(transcript) {
+      if (transcript === null || transcript === undefined || transcript.status !== 'ready' || !Array.isArray(transcript.items)) return ''
+      const item = transcript.items.find(entry => entry?.role === 'user' && typeof entry.text === 'string' && entry.text.trim() !== '')
+      if (item === undefined) return ''
+      const first = item.text.trim().split('\n')[0].trim()
+      return first.length > 80 ? first.slice(0, 80) + '…' : first
+    }
+
+    function remoteSessionWhen(ms) {
+      if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return ''
+      try {
+        const date = new Date(ms)
+        const now = new Date()
+        if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        return date.toLocaleDateString([], { month: 'numeric', day: 'numeric' })
+      } catch { return '' }
+    }
+
+    const REMOTE_SESSIONS_COLLAPSED_KEY = 'dsh-better.remote-sessions.collapsed.v1'
+    const REMOTE_SESSIONS_WORKSPACES_KEY = 'dsh-better.remote-sessions.expanded-workspaces.v1'
+    const REMOTE_SESSION_LIST_TTL_MS = 15000
+    const REMOTE_TRANSCRIPT_TTL_MS = 15000
+    const REMOTE_TRANSCRIPT_CACHE_LIMIT = 40
+    const remoteSessionListCache = new Map()
+    const remoteTranscriptCache = new Map()
+    function remoteTranscriptCacheKey(hostId, sessionId) {
+      return hostId + '\u0000' + sessionId
+    }
+    function rememberRemoteTranscript(key, value) {
+      remoteTranscriptCache.delete(key)
+      remoteTranscriptCache.set(key, value)
+      while (remoteTranscriptCache.size > REMOTE_TRANSCRIPT_CACHE_LIMIT) {
+        const oldest = remoteTranscriptCache.keys().next().value
+        if (oldest === undefined) break
+        remoteTranscriptCache.delete(oldest)
+      }
+    }
+    function readRemoteCollapsedHosts() {
+      try {
+        const raw = globalThis.localStorage?.getItem(REMOTE_SESSIONS_COLLAPSED_KEY)
+        if (typeof raw !== 'string') return null
+        const parsed = JSON.parse(raw)
+        if (!Array.isArray(parsed)) return null
+        return parsed.filter(value => typeof value === 'string')
+      } catch { return null }
+    }
+    function readRemoteExpandedWorkspaces() {
+      try {
+        const raw = globalThis.localStorage?.getItem(REMOTE_SESSIONS_WORKSPACES_KEY)
+        if (typeof raw !== 'string') return []
+        const parsed = JSON.parse(raw)
+        return Array.isArray(parsed) ? parsed.filter(value => typeof value === 'string') : []
+      } catch { return [] }
+    }
+    function remoteWorkspaceKey(hostId, cwd) {
+      return hostId + '\u0000' + cwd
+    }
+    function remoteWorkspaceName(cwd) {
+      if (typeof cwd !== 'string' || cwd.trim() === '') return ''
+      const parts = cwd.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean)
+      return parts.length > 0 ? parts[parts.length - 1] : cwd
+    }
+
+    function RemoteSessionsPage(props) {
+      const t = props.t
+      const [center, setCenter] = useState(null)
+      const [centerError, setCenterError] = useState('')
+      const [hosts, setHosts] = useState(null)
+      const [hostsError, setHostsError] = useState('')
+      const [sessionsByHost, setSessionsByHost] = useState(() => {
+        const initial = {}
+        for (const [hostId, entry] of remoteSessionListCache) initial[hostId] = { status: 'ready', items: entry.items, error: '', fetchedAt: entry.fetchedAt }
+        return initial
+      })
+      const [query, setQuery] = useState('')
+      const [selected, setSelected] = useState(null)
+      const [transcript, setTranscript] = useState(null)
+      const [refreshToken, setRefreshToken] = useState(0)
+      const [promptText, setPromptText] = useState('')
+      const [promptBusy, setPromptBusy] = useState(false)
+      const [stopping, setStopping] = useState(false)
+      const [notice, setNotice] = useState('')
+      const [actionError, setActionError] = useState('')
+      const [collapsedHosts, setCollapsedHosts] = useState(() => {
+        const stored = readRemoteCollapsedHosts()
+        return stored === null ? null : new Set(stored)
+      })
+      const [expandedWorkspaces, setExpandedWorkspaces] = useState(() => new Set(readRemoteExpandedWorkspaces()))
+      const autoScrollRef = useRef(false)
+      const transcriptRef = useRef(null)
+      const loadsRef = useRef(new Set())
+      const transcriptRequestSeqRef = useRef(0)
+      const transcriptFetchingRef = useRef('')
+
+      useEffect(() => {
+        let alive = true
+        Promise.resolve(props.loadRemoteCenter()).then(
+          (value) => { if (alive) { setCenter(value); setCenterError('') } },
+          (failure) => { if (alive) setCenterError(errorMessageOf(failure)) },
+        )
+        return () => { alive = false }
+      }, [])
+
+      const selfHostId = center !== null && center !== undefined && typeof center.hostId === 'string' ? center.hostId : ''
+      const joined = selfHostId !== ''
+
+      useEffect(() => {
+        if (!joined) return undefined
+        let alive = true
+        const refresh = () => {
+          Promise.resolve(props.loadRemoteCenterHosts()).then(
+            (value) => { if (alive) { setHosts(Array.isArray(value.hosts) ? value.hosts : []); setHostsError('') } },
+            (failure) => { if (alive) setHostsError(errorMessageOf(failure)) },
+          )
+        }
+        refresh()
+        const timer = setInterval(refresh, 5000)
+        return () => { alive = false; clearInterval(timer) }
+      }, [joined])
+
+      const fetchHostSessions = async (hostId, options = {}) => {
+        const force = options.force === true
+        const cached = remoteSessionListCache.get(hostId)
+        if (!force && cached !== undefined && Date.now() - cached.fetchedAt < REMOTE_SESSION_LIST_TTL_MS) {
+          setSessionsByHost(previous => {
+            const old = previous[hostId]
+            if (old !== undefined && old.status === 'ready' && old.fetchedAt === cached.fetchedAt) return previous
+            return { ...previous, [hostId]: { status: 'ready', items: cached.items, error: '', fetchedAt: cached.fetchedAt } }
+          })
+          return
+        }
+        if (loadsRef.current.has(hostId)) return
+        loadsRef.current.add(hostId)
+        setSessionsByHost(previous => {
+          const old = previous[hostId]
+          if (old !== undefined && Array.isArray(old.items)) return { ...previous, [hostId]: { ...old, status: 'ready', refreshing: true, error: '' } }
+          if (cached !== undefined) return { ...previous, [hostId]: { status: 'ready', items: cached.items, error: '', fetchedAt: cached.fetchedAt, refreshing: true } }
+          return { ...previous, [hostId]: { status: 'loading', refreshing: true, error: '' } }
+        })
+        try {
+          const value = await props.listRemoteCenterSessions(hostId)
+          const items = (Array.isArray(value.items) ? value.items : []).filter(item =>
+            item !== null && typeof item === 'object' && typeof item.sessionId === 'string' && item.sessionId !== ''
+            && item.origin !== 'subagent' && item.origin !== 'side')
+          const fetchedAt = Date.now()
+          remoteSessionListCache.set(hostId, { items, fetchedAt })
+          setSessionsByHost(previous => ({ ...previous, [hostId]: { status: 'ready', items, error: '', fetchedAt, refreshing: false } }))
+        } catch (failure) {
+          setSessionsByHost(previous => {
+            const old = previous[hostId]
+            if (old !== undefined && Array.isArray(old.items)) return { ...previous, [hostId]: { ...old, refreshing: false, error: errorMessageOf(failure), fetchedAt: Date.now() } }
+            return { ...previous, [hostId]: { status: 'error', error: errorMessageOf(failure), refreshing: false, fetchedAt: Date.now() } }
+          })
+        } finally {
+          loadsRef.current.delete(hostId)
+        }
+      }
+
+      useEffect(() => {
+        if (hosts === null) return
+        const now = Date.now()
+        for (const host of hosts) {
+          if (host.online !== true) continue
+          const state = sessionsByHost[host.hostId]
+          if (state === undefined) void fetchHostSessions(host.hostId)
+          else if ((state.status === 'ready' || state.status === 'error') && now - (state.fetchedAt ?? 0) >= REMOTE_SESSION_LIST_TTL_MS) void fetchHostSessions(host.hostId)
+        }
+      }, [hosts, sessionsByHost])
+
+      useEffect(() => {
+        if (collapsedHosts !== null || hosts === null || hosts.length === 0) return
+        // First visit: start folded so a host with hundreds of sessions cannot flood the page.
+        setCollapsedHosts(new Set(hosts.map(host => host.hostId)))
+      }, [hosts, collapsedHosts])
+
+      useEffect(() => {
+        if (collapsedHosts === null) return
+        try { globalThis.localStorage?.setItem(REMOTE_SESSIONS_COLLAPSED_KEY, JSON.stringify([...collapsedHosts])) } catch { /* storage unavailable */ }
+      }, [collapsedHosts])
+
+      useEffect(() => {
+        try { globalThis.localStorage?.setItem(REMOTE_SESSIONS_WORKSPACES_KEY, JSON.stringify([...expandedWorkspaces])) } catch { /* storage unavailable */ }
+      }, [expandedWorkspaces])
+
+      useEffect(() => {
+        if (selected === null) return undefined
+        const hostId = selected.hostId
+        const sessionId = selected.sessionId
+        const key = remoteTranscriptCacheKey(hostId, sessionId)
+        const cached = remoteTranscriptCache.get(key)
+        const force = refreshToken !== 0
+        const requestSeq = ++transcriptRequestSeqRef.current
+        let alive = true
+        if (cached !== undefined) {
+          setTranscript({ hostId, sessionId, status: 'ready', items: cached.items, hasMore: cached.hasMore, error: '', olderBusy: false, fetchedAt: cached.fetchedAt })
+        } else {
+          setTranscript({ hostId, sessionId, status: 'loading', items: [], hasMore: false, error: '', olderBusy: false })
+        }
+        if (!force && cached !== undefined && Date.now() - cached.fetchedAt < REMOTE_TRANSCRIPT_TTL_MS) {
+          return () => { alive = false }
+        }
+        transcriptFetchingRef.current = key
+        Promise.resolve(props.readRemoteCenterSession({ hostId, sessionId })).then(
+          (value) => {
+            if (!alive || requestSeq !== transcriptRequestSeqRef.current) return
+            const items = Array.isArray(value.items) ? value.items : []
+            const hasMore = value.hasMore === true
+            const fetchedAt = Date.now()
+            rememberRemoteTranscript(key, { items, hasMore, cursor: typeof value.cursor === 'number' ? value.cursor : null, fetchedAt })
+            setTranscript(previous => previous !== null && previous.hostId === hostId && previous.sessionId === sessionId
+              ? { ...previous, status: 'ready', items, hasMore, error: '', olderBusy: false, fetchedAt }
+              : previous)
+          },
+          (failure) => {
+            if (!alive || requestSeq !== transcriptRequestSeqRef.current) return
+            setTranscript(previous => {
+              if (previous === null || previous.hostId !== hostId || previous.sessionId !== sessionId) return previous
+              if (Array.isArray(previous.items) && previous.items.length > 0) return { ...previous, error: errorMessageOf(failure), olderBusy: false }
+              return { hostId, sessionId, status: 'error', items: [], hasMore: false, error: errorMessageOf(failure), olderBusy: false }
+            })
+          },
+        ).finally(() => {
+          if (requestSeq === transcriptRequestSeqRef.current) transcriptFetchingRef.current = ''
+        })
+        return () => { alive = false }
+      }, [selected?.hostId, selected?.sessionId, refreshToken])
+
+      useEffect(() => {
+        if (selected === null) return undefined
+        const timer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return
+          const key = remoteTranscriptCacheKey(selected.hostId, selected.sessionId)
+          if (transcriptFetchingRef.current === key) return
+          const cached = remoteTranscriptCache.get(key)
+          if (cached === undefined) return
+          if (Date.now() - cached.fetchedAt < REMOTE_TRANSCRIPT_TTL_MS) return
+          setRefreshToken(value => value + 1)
+        }, 5000)
+        return () => clearInterval(timer)
+      }, [selected?.hostId, selected?.sessionId])
+
+      useEffect(() => {
+        if (transcript === null || transcript.status !== 'ready' || autoScrollRef.current !== true) return
+        const node = transcriptRef.current
+        if (node === null) return
+        node.scrollTop = node.scrollHeight
+        autoScrollRef.current = false
+      }, [transcript])
+
+      const reloadHosts = () => {
+        Promise.resolve(props.loadRemoteCenterHosts()).then(
+          (value) => { setHosts(Array.isArray(value.hosts) ? value.hosts : []); setHostsError('') },
+          (failure) => setHostsError(errorMessageOf(failure)),
+        )
+      }
+
+      const refreshAll = () => {
+        reloadHosts()
+        setRefreshToken(value => value + 1)
+        for (const host of hosts ?? []) {
+          if (host.online === true) void fetchHostSessions(host.hostId, { force: true })
+        }
+      }
+
+      const chooseSession = (host, session) => {
+        if (host.hostId === selfHostId) {
+          props.openLocalSession(session.sessionId)
+          return
+        }
+        setNotice('')
+        setActionError('')
+        if (selected !== null && selected.hostId === host.hostId && selected.sessionId === session.sessionId) {
+          setRefreshToken(value => value + 1)
+          return
+        }
+        setRefreshToken(0)
+        setPromptText('')
+        setTranscript(null)
+        setSelected({ hostId: host.hostId, sessionId: session.sessionId })
+        autoScrollRef.current = true
+      }
+
+      const loadOlder = async () => {
+        if (selected === null || transcript === null || transcript.status !== 'ready' || transcript.hasMore !== true || transcript.olderBusy === true) return
+        const oldest = transcript.items.length > 0 ? transcript.items[0].seq : undefined
+        if (typeof oldest !== 'number') return
+        const hostId = selected.hostId
+        const sessionId = selected.sessionId
+        setTranscript(previous => previous !== null && previous.hostId === hostId && previous.sessionId === sessionId ? { ...previous, olderBusy: true, error: '' } : previous)
+        try {
+          const value = await props.readRemoteCenterSession({ hostId, sessionId, beforeSeq: oldest })
+          setTranscript(previous => {
+            if (previous === null || previous.hostId !== hostId || previous.sessionId !== sessionId) return previous
+            const seen = new Set(previous.items.map(item => item.seq))
+            const older = (Array.isArray(value.items) ? value.items : []).filter(item => !seen.has(item.seq))
+            const next = { ...previous, items: [...older, ...previous.items], hasMore: value.hasMore === true, olderBusy: false }
+            rememberRemoteTranscript(remoteTranscriptCacheKey(hostId, sessionId), { items: next.items, hasMore: next.hasMore, cursor: null, fetchedAt: Date.now() })
+            return next
+          })
+        } catch (failure) {
+          setTranscript(previous => previous !== null && previous.hostId === hostId && previous.sessionId === sessionId ? { ...previous, olderBusy: false, error: errorMessageOf(failure) } : previous)
+        }
+      }
+
+      const sendPrompt = async () => {
+        if (selected === null || promptBusy || promptText.trim() === '') return
+        const hostId = selected.hostId
+        const sessionId = selected.sessionId
+        setPromptBusy(true)
+        setNotice('')
+        setActionError('')
+        try {
+          await props.sendRemoteCenterPrompt({ hostId, sessionId, text: promptText })
+          setPromptText('')
+          setNotice(t('remoteSession.sent'))
+          remoteTranscriptCache.delete(remoteTranscriptCacheKey(hostId, sessionId))
+          window.setTimeout(() => {
+            autoScrollRef.current = true
+            setRefreshToken(value => value + 1)
+            void fetchHostSessions(hostId, { force: true })
+          }, 1200)
+        } catch (failure) {
+          setActionError(t('remoteSession.sendFailed', { message: errorMessageOf(failure) }))
+        } finally {
+          setPromptBusy(false)
+        }
+      }
+
+      const stopTurn = async () => {
+        if (selected === null || stopping) return
+        const hostId = selected.hostId
+        const sessionId = selected.sessionId
+        setStopping(true)
+        setActionError('')
+        try {
+          await props.cancelRemoteCenterSession({ hostId, sessionId })
+          setNotice(t('remoteSession.stopped'))
+          remoteTranscriptCache.delete(remoteTranscriptCacheKey(hostId, sessionId))
+          window.setTimeout(() => {
+            setRefreshToken(value => value + 1)
+            void fetchHostSessions(hostId, { force: true })
+          }, 1000)
+        } catch (failure) {
+          setActionError(t('remoteSession.stopFailed', { message: errorMessageOf(failure) }))
+        } finally {
+          setStopping(false)
+        }
+      }
+
+      const needle = query.trim().toLowerCase()
+      const orderedHosts = hosts === null ? [] : [...hosts].sort((left, right) =>
+        (left.hostId === selfHostId ? 0 : 1) - (right.hostId === selfHostId ? 0 : 1)
+        || Number(right.online === true) - Number(left.online === true)
+        || String(left.name ?? '').localeCompare(String(right.name ?? '')))
+      const onlineCount = hosts === null ? 0 : hosts.filter(host => host.online === true).length
+      const selectedMeta = selected === null || sessionsByHost[selected.hostId] === undefined
+        ? null : (sessionsByHost[selected.hostId].items ?? []).find(session => session.sessionId === selected.sessionId) ?? null
+      const selectedHost = selected === null || hosts === null ? null : hosts.find(host => host.hostId === selected.hostId) ?? null
+      const selectedTitle = selected === null ? ''
+        : (selectedMeta !== null ? remoteSessionRowTitle(selectedMeta, t) : (remoteSessionFirstPrompt(transcript) || t('remoteSession.untitled')))
+
+      const toggleHost = (hostId) => setCollapsedHosts(previous => {
+        const next = new Set(previous ?? [])
+        if (next.has(hostId)) next.delete(hostId)
+        else next.add(hostId)
+        return next
+      })
+      const collapseAllHosts = () => setCollapsedHosts(new Set(orderedHosts.map(host => host.hostId)))
+      const expandAllHosts = () => setCollapsedHosts(new Set())
+      const allHostsCollapsed = collapsedHosts !== null && orderedHosts.length > 0
+        && orderedHosts.every(host => collapsedHosts.has(host.hostId))
+      const toggleWorkspace = (key) => setExpandedWorkspaces(previous => {
+        const next = new Set(previous)
+        if (next.has(key)) next.delete(key)
+        else next.add(key)
+        return next
+      })
+
+      const renderSessionRow = (host, session) => h('button', {
+        key: session.sessionId,
+        type: 'button',
+        className: 'dsh-queue-reorder-remoteSession',
+        'aria-current': selected !== null && selected.hostId === host.hostId && selected.sessionId === session.sessionId ? 'true' : undefined,
+        title: remoteSessionRowTitle(session, t) + (host.hostId === selfHostId ? '\n' + t('remoteSession.openLocal') : ''),
+        onClick: () => chooseSession(host, session),
+      },
+        h('span', { className: 'dsh-queue-reorder-remoteSessionTop' },
+          h('span', { className: 'dsh-queue-reorder-remoteSessionTitle' }, remoteSessionRowTitle(session, t)),
+          session.running === true ? h('span', { className: 'dsh-queue-reorder-remoteRunTag' }, t('remoteSession.running')) : null,
+        ),
+        h('span', { className: 'dsh-queue-reorder-remoteSessionMeta' },
+          [
+            typeof session.title === 'string' && session.title.trim() !== '' ? '' : '#' + session.sessionId.slice(0, 8),
+            remoteSessionWhen(session.updatedAt),
+          ].filter(Boolean).join(' · ') || session.sessionId),
+      )
+
+      const renderHost = (host) => {
+        const state = sessionsByHost[host.hostId]
+        const items = state !== undefined && Array.isArray(state.items) ? state.items : []
+        const matched = needle === '' ? items : items.filter(session =>
+          [session.title, session.cwd, session.sessionId].some(value => typeof value === 'string' && value.toLowerCase().includes(needle)))
+        const collapsed = collapsedHosts !== null && collapsedHosts.has(host.hostId) && !(needle !== '' && matched.length > 0)
+        const titled = items.filter(session => typeof session.title === 'string' && session.title.trim() !== '').length
+        const hostName = host.name || host.hostId
+        const bodyId = 'dsh-queue-reorder-remote-host-' + host.hostId
+        const body = []
+        if (state === undefined) {
+          if (host.online === true) body.push(h('p', { key: 'loading', className: 'dsh-queue-reorder-remoteLoading' }, t('remoteSession.sessionsLoading')))
+        } else if (state.status === 'loading') {
+          body.push(h('p', { key: 'loading', className: 'dsh-queue-reorder-remoteLoading' }, t('remoteSession.sessionsLoading')))
+        } else if (state.status === 'error') {
+          body.push(h('div', { key: 'error' },
+            h('p', { className: 'dsh-queue-reorder-remoteError' }, t('remoteSession.sessionsFailed', { message: state.error })),
+            h('button', { type: 'button', className: 'dsh-queue-reorder-remoteButton', onClick: () => { void fetchHostSessions(host.hostId) } }, t('remoteSession.retry')),
+          ))
+        } else if (items.length === 0) {
+          body.push(h('p', { key: 'empty', className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.noSessions')))
+        } else if (matched.length === 0) {
+          body.push(h('p', { key: 'nomatch', className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.noMatch')))
+        } else {
+          if (titled === 0) body.push(h('p', { key: 'old-host', className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.oldHost')))
+          const workspaceGroups = []
+          const workspaceIndex = new Map()
+          for (const session of matched) {
+            const cwd = typeof session.cwd === 'string' ? session.cwd : ''
+            let group = workspaceIndex.get(cwd)
+            if (group === undefined) {
+              group = { cwd, items: [] }
+              workspaceIndex.set(cwd, group)
+              workspaceGroups.push(group)
+            }
+            group.items.push(session)
+          }
+          const lastUpdated = (group) => group.items.reduce((max, session) => Math.max(max, typeof session.updatedAt === 'number' ? session.updatedAt : 0), 0)
+          workspaceGroups.sort((left, right) => lastUpdated(right) - lastUpdated(left))
+          body.push(h('div', { key: 'workspaces', className: 'dsh-queue-reorder-remoteWorkspaceList' }, workspaceGroups.map((group, index) => {
+            const workspaceKey = remoteWorkspaceKey(host.hostId, group.cwd)
+            const workspaceExpanded = expandedWorkspaces.has(workspaceKey)
+              || (needle !== '' && group.items.length > 0)
+              || (workspaceGroups.length === 1 && needle === '')
+            const workspaceShown = group.items.slice(0, REMOTE_SESSION_ROW_LIMIT)
+            const workspaceBodyId = bodyId + '-ws-' + index
+            return h('section', { key: 'workspace-' + index, className: 'dsh-queue-reorder-remoteWorkspace', 'data-mmdb-remote-workspace': group.cwd },
+              h('button', {
+                type: 'button',
+                className: 'dsh-queue-reorder-remoteWorkspaceHead',
+                'aria-expanded': workspaceExpanded ? 'true' : 'false',
+                'aria-controls': workspaceBodyId,
+                'data-mmdb-workspace-toggle': workspaceKey,
+                title: group.cwd || t('remoteSession.noWorkspace'),
+                onClick: () => toggleWorkspace(workspaceKey),
+              },
+                h('span', { className: 'dsh-queue-reorder-remoteWorkspaceChevron' + (workspaceExpanded ? ' dsh-queue-reorder-remoteWorkspaceChevronOpen' : ''), 'aria-hidden': 'true' }, '▸'),
+                h('span', { className: 'dsh-queue-reorder-remoteWorkspaceName' }, remoteWorkspaceName(group.cwd) || t('remoteSession.noWorkspace')),
+                h('span', { className: 'dsh-queue-reorder-remoteWorkspaceCount' }, t('remoteSession.hostCount', { n: group.items.length })),
+                group.cwd === '' ? null : h('span', { className: 'dsh-queue-reorder-remoteWorkspacePath', title: group.cwd }, group.cwd),
+              ),
+              h('div', { id: workspaceBodyId, className: 'dsh-queue-reorder-remoteWorkspaceBody', hidden: !workspaceExpanded },
+                ...(workspaceExpanded ? workspaceShown.map(session => renderSessionRow(host, session)) : []),
+              ),
+              workspaceExpanded && group.items.length > workspaceShown.length
+                ? h('p', { className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.showMoreCount', { total: group.items.length, shown: workspaceShown.length }))
+                : null,
+            )
+          })))
+        }
+        const hostCount = state !== undefined && state.status === 'ready' ? t('remoteSession.hostCount', { n: items.length }) : ''
+        const hostMeta = [host.online === true ? t('remoteSession.online') : t('remoteSession.offline'), hostCount].filter(Boolean).join(' · ')
+        return h('section', { key: host.hostId, className: 'dsh-queue-reorder-remoteHostSection', 'data-mmdb-remote-host': host.hostId },
+          h('button', {
+            type: 'button',
+            className: 'dsh-queue-reorder-remoteHostHead',
+            'aria-expanded': collapsed ? 'false' : 'true',
+            'aria-controls': bodyId,
+            'data-mmdb-remote-host-toggle': host.hostId,
+            title: collapsed ? t('remoteSession.expandHost', { name: hostName }) : t('remoteSession.collapseHost', { name: hostName }),
+            onClick: () => toggleHost(host.hostId),
+          },
+            h('span', { className: 'dsh-queue-reorder-remoteHostChevron' + (collapsed ? '' : ' dsh-queue-reorder-remoteHostChevronOpen'), 'aria-hidden': 'true' }, '▸'),
+            h('span', { className: 'dsh-queue-reorder-remoteDot' + (host.online === true ? ' dsh-queue-reorder-remoteDotOn' : '') }),
+            h('span', { className: 'dsh-queue-reorder-remoteHostHeadName', title: hostName }, hostName),
+            host.hostId === selfHostId ? h('span', { className: 'dsh-queue-reorder-remoteBadge' }, t('remoteSession.self')) : null,
+            h('span', { className: 'dsh-queue-reorder-remoteHostMeta' }, hostMeta),
+          ),
+          h('div', { id: bodyId, className: 'dsh-queue-reorder-remoteHostBody', hidden: collapsed }, ...(collapsed ? [] : body)),
+        )
+      }
+
+      const renderItem = (item) => {
+        if (item === null || typeof item !== 'object') return null
+        if (item.role === 'user') {
+          return h('div', { key: 'u' + item.seq, className: 'dsh-queue-reorder-remoteMessage dsh-queue-reorder-remoteMessageUser' },
+            h('span', { className: 'dsh-queue-reorder-remoteMessageRole' }, t('remoteSession.you')),
+            h('div', { className: 'dsh-queue-reorder-remoteMessageText' }, typeof item.text === 'string' ? item.text : ''),
+            typeof item.media === 'number' && item.media > 0
+              ? h('span', { className: 'dsh-queue-reorder-remoteMessageNote' }, t('remoteSession.media', { n: item.media })) : null,
+          )
+        }
+        if (item.role === 'assistant') {
+          return h('div', { key: 'a' + item.seq, className: 'dsh-queue-reorder-remoteMessage dsh-queue-reorder-remoteMessageAssistant' },
+            h('span', { className: 'dsh-queue-reorder-remoteMessageRole' }, t('remoteSession.assistant')),
+            h('div', { className: 'dsh-queue-reorder-remoteMessageText' }, typeof item.text === 'string' ? item.text : ''),
+          )
+        }
+        if (item.role === 'tool-call') {
+          return h('details', { key: 'c' + item.seq, className: 'dsh-queue-reorder-remoteTool' },
+            h('summary', null, t('remoteSession.toolCall', { name: item.name || 'tool' })),
+            h('pre', { className: 'dsh-queue-reorder-remoteToolBody' }, typeof item.text === 'string' ? item.text : ''),
+          )
+        }
+        if (item.role === 'tool-result') {
+          return h('details', { key: 'r' + item.seq, className: 'dsh-queue-reorder-remoteTool' },
+            h('summary', null, item.error === true ? t('remoteSession.toolFailed') : t('remoteSession.toolResult')),
+            h('pre', { className: 'dsh-queue-reorder-remoteToolBody' }, typeof item.text === 'string' ? item.text : ''),
+          )
+        }
+        return null
+      }
+
+      const sideContent = center === null
+        ? h('p', { className: 'dsh-queue-reorder-remoteLoading' }, centerError === '' ? t('remoteSession.loadingCenter') : t('remoteSession.centerFailed', { message: centerError }))
+        : !joined
+          ? h('div', { className: 'dsh-queue-reorder-remoteNote' },
+              h('p', null, t('remoteSession.notJoined')),
+              h('p', null, t('remoteSession.settingsPath')),
+            )
+          : h(React.Fragment, null,
+              h('div', { className: 'dsh-queue-reorder-remoteSearchWrap' },
+                h('input', {
+                  type: 'search',
+                  className: 'dsh-queue-reorder-remoteSearch',
+                  value: query,
+                  placeholder: t('remoteSession.searchPlaceholder'),
+                  'aria-label': t('remoteSession.searchPlaceholder'),
+                  onChange: (event) => setQuery(event.currentTarget.value),
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-queue-reorder-remoteButton',
+                  'data-mmdb-remote-toggle-all': '1',
+                  disabled: hosts === null || hosts.length === 0,
+                  title: allHostsCollapsed ? t('remoteSession.expandAll') : t('remoteSession.collapseAll'),
+                  onClick: allHostsCollapsed ? expandAllHosts : collapseAllHosts,
+                }, allHostsCollapsed ? t('remoteSession.expandAll') : t('remoteSession.collapseAll')),
+              ),
+              hosts === null
+                ? h('p', { className: 'dsh-queue-reorder-remoteLoading' }, hostsError === '' ? t('remoteSession.loadingHosts') : t('remoteSession.hostsFailed', { message: hostsError }))
+                : hosts.length === 0
+                  ? h('p', { className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.noHosts'))
+                  : h('div', { className: 'dsh-queue-reorder-remoteHostList' }, orderedHosts.map(renderHost)),
+            )
+
+      const conversation = selected === null
+        ? h('div', { className: 'dsh-queue-reorder-remoteWelcome' },
+            h('div', { className: 'dsh-queue-reorder-remoteWelcomeMark' }, h(RemoteSessionsIcon, { size: 30 })),
+            h('h2', null, t('remoteSession.pickTitle')),
+            h('p', null, t('remoteSession.pickHint')),
+          )
+        : h(React.Fragment, null,
+            h('header', { className: 'dsh-queue-reorder-remoteConvHead' },
+              h('div', { className: 'dsh-queue-reorder-remoteConvTitleWrap' },
+                h('h2', { className: 'dsh-queue-reorder-remoteConvTitle', title: selectedTitle }, selectedTitle),
+                h('div', { className: 'dsh-queue-reorder-remoteConvMeta' },
+                  h('span', null, selectedHost === null ? selected.hostId : (selectedHost.name || selected.hostId)),
+                  selectedMeta !== null && typeof selectedMeta.cwd === 'string' && selectedMeta.cwd !== '' ? h('span', { title: selectedMeta.cwd }, selectedMeta.cwd) : null,
+                  selectedMeta !== null && selectedMeta.running === true ? h('span', { className: 'dsh-queue-reorder-remoteRunTag' }, t('remoteSession.running')) : null,
+                  transcript !== null && typeof transcript.fetchedAt === 'number'
+                    ? h('span', { title: t('remoteSession.cachedHint') }, t('remoteSession.updatedAt', { time: remoteSessionWhen(transcript.fetchedAt) }))
+                    : null,
+                ),
+              ),
+              h('div', { className: 'dsh-queue-reorder-remoteConvActions' },
+                h('button', { type: 'button', className: 'dsh-queue-reorder-remoteButton', disabled: transcript !== null && transcript.status === 'loading', onClick: () => setRefreshToken(value => value + 1) }, t('remoteSession.refreshTranscript')),
+                selectedMeta !== null && selectedMeta.running === true
+                  ? h('button', { type: 'button', className: 'dsh-queue-reorder-remoteButton', disabled: stopping, onClick: () => { void stopTurn() } }, stopping ? t('remoteSession.stopping') : t('remoteSession.stop'))
+                  : null,
+              ),
+            ),
+            h('div', { className: 'dsh-queue-reorder-remoteTranscript', ref: transcriptRef },
+              transcript === null || transcript.status === 'loading'
+                ? h('p', { className: 'dsh-queue-reorder-remoteLoading' }, t('remoteSession.loadingTranscript'))
+                : transcript.status === 'error'
+                  ? h('p', { className: 'dsh-queue-reorder-remoteError' }, t('remoteSession.transcriptFailed', { message: transcript.error }))
+                  : h(React.Fragment, null,
+                      transcript.hasMore === true
+                        ? h('div', { className: 'dsh-queue-reorder-remoteOlderRow' },
+                            h('button', { type: 'button', className: 'dsh-queue-reorder-remoteButton', disabled: transcript.olderBusy === true || transcript.items.length === 0, onClick: () => { void loadOlder() } },
+                              transcript.olderBusy === true ? t('remoteSession.loadingOlder') : t('remoteSession.loadOlder')),
+                          )
+                        : null,
+                      transcript.items.length === 0
+                        ? h('p', { className: 'dsh-queue-reorder-remoteLoading' }, t('remoteSession.emptyTranscript'))
+                        : h('div', { className: 'dsh-queue-reorder-remoteThread' }, transcript.items.map(renderItem)),
+                      transcript.error !== '' ? h('p', { className: 'dsh-queue-reorder-remoteError' }, transcript.error) : null,
+                    ),
+            ),
+            h('div', { className: 'dsh-queue-reorder-remoteComposer' },
+              h('div', { className: 'dsh-queue-reorder-remoteComposerInner' },
+                h('textarea', {
+                  className: 'dsh-queue-reorder-remoteTextarea',
+                  value: promptText,
+                  placeholder: t('remoteSession.inputPlaceholder'),
+                  'aria-label': t('remoteSession.inputPlaceholder'),
+                  rows: 2,
+                  onChange: (event) => setPromptText(event.currentTarget.value),
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter' && event.shiftKey !== true && event.nativeEvent?.isComposing !== true) {
+                      event.preventDefault()
+                      void sendPrompt()
+                    }
+                  },
+                }),
+                h('button', { type: 'button', className: 'dsh-queue-reorder-remoteButton dsh-queue-reorder-remoteButtonPrimary', disabled: promptBusy || promptText.trim() === '', onClick: () => { void sendPrompt() } },
+                  promptBusy ? t('remoteSession.sending') : t('remoteSession.send')),
+              ),
+              notice !== '' ? h('p', { className: 'dsh-queue-reorder-remoteNote', role: 'status' }, notice) : null,
+              actionError !== '' ? h('p', { className: 'dsh-queue-reorder-remoteError', role: 'alert' }, actionError) : null,
+            ),
+          )
+
+      return h('div', { className: 'dsh-queue-reorder-remotePage', 'data-mmdb-remote-page': '1' },
+        h('style', null, REMOTE_SESSIONS_CSS),
+        h('header', { className: 'dsh-queue-reorder-remoteHead' },
+          h('div', null,
+            h('h1', null, t('remoteSession.panel')),
+            h('p', null, t('remoteSession.pageDesc')),
+          ),
+          h('div', { className: 'dsh-queue-reorder-remoteHeadActions' },
+            hosts === null ? null : h('span', { className: 'dsh-queue-reorder-remoteMetric' }, t('remoteSession.hostsOnline', { online: onlineCount, total: hosts.length })),
+            h('button', { type: 'button', className: 'dsh-queue-reorder-remoteButton', disabled: !joined, onClick: refreshAll }, t('remoteSession.refreshAll')),
+          ),
+        ),
+        h('div', { className: 'dsh-queue-reorder-remoteBody' },
+          h('aside', { className: 'dsh-queue-reorder-remoteSide' }, sideContent),
+          h('section', { className: 'dsh-queue-reorder-remoteConversation' }, conversation),
+        ),
+      )
     }
 
     function RemoteCenterControl(props) {
@@ -5252,14 +6124,6 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState('')
       const [hosts, setHosts] = useState(null)
       const [hostsError, setHostsError] = useState('')
-      const [selectedHostId, setSelectedHostId] = useState('')
-      const [sessions, setSessions] = useState(null)
-      const [sessionsBusy, setSessionsBusy] = useState(false)
-      const [sessionsError, setSessionsError] = useState('')
-      const [targetSessionId, setTargetSessionId] = useState('')
-      const [promptText, setPromptText] = useState('')
-      const [promptBusy, setPromptBusy] = useState(false)
-      const [promptNotice, setPromptNotice] = useState('')
       const [invite, setInvite] = useState('')
       const idPrefix = useId()
 
@@ -5288,16 +6152,12 @@ window.__ModuleLoader__.load({
         let alive = true
         const refresh = () => {
           Promise.resolve(props.loadRemoteCenterHosts()).then(
-            (value) => {
-              if (!alive) return
-              setHosts(Array.isArray(value.hosts) ? value.hosts : [])
-              setHostsError('')
-            },
+            (value) => { if (alive) { setHosts(Array.isArray(value.hosts) ? value.hosts : []); setHostsError('') } },
             (failure) => { if (alive) setHostsError(errorMessageOf(failure)) },
           )
         }
         refresh()
-        const timer = setInterval(refresh, 4000)
+        const timer = setInterval(refresh, 5000)
         return () => { alive = false; clearInterval(timer) }
       }, [joined, centerKey])
 
@@ -5335,54 +6195,6 @@ window.__ModuleLoader__.load({
         } catch {
           setNotice(t('remoteCenter.copyFailed'))
         }
-      }
-
-      const openSessions = async (hostId) => {
-        setSelectedHostId(hostId)
-        setSessions(null)
-        setSessionsError('')
-        setSessionsBusy(true)
-        setTargetSessionId('')
-        setPromptNotice('')
-        setPromptText('')
-        try {
-          const value = await props.listRemoteCenterSessions(hostId)
-          setSessions(Array.isArray(value.items) ? value.items : [])
-        } catch (failure) {
-          setSessionsError(t('remoteCenter.sessionsFailed', { message: errorMessageOf(failure) }))
-        } finally {
-          setSessionsBusy(false)
-        }
-      }
-
-      const sendPrompt = async () => {
-        if (promptBusy || targetSessionId === '' || promptText.trim() === '') return
-        setPromptBusy(true)
-        setPromptNotice('')
-        try {
-          await props.sendRemoteCenterPrompt({ hostId: selectedHostId, sessionId: targetSessionId, text: promptText })
-          setPromptText('')
-          setPromptNotice(t('remoteCenter.promptSent', { name: selectedHostName() }))
-        } catch (failure) {
-          setPromptNotice(t('remoteCenter.promptFailed', { message: errorMessageOf(failure) }))
-        } finally {
-          setPromptBusy(false)
-        }
-      }
-
-      const cancelSession = async (sessionId) => {
-        setPromptNotice('')
-        try {
-          await props.cancelRemoteCenterSession({ hostId: selectedHostId, sessionId })
-          setPromptNotice(t('remoteCenter.cancelSent'))
-        } catch (failure) {
-          setPromptNotice(t('remoteCenter.promptFailed', { message: errorMessageOf(failure) }))
-        }
-      }
-
-      function selectedHostName() {
-        const found = hosts === null ? null : hosts.find(host => host.hostId === selectedHostId)
-        return found === null || found === undefined ? selectedHostId : (found.name || found.hostId)
       }
 
       const field = (key, label, hint) => h('div', { className: rc.field, key },
@@ -5424,51 +6236,22 @@ window.__ModuleLoader__.load({
         error === '' ? null : h('p', { className: rc.error }, error),
         notice === '' ? null : h('p', { className: rc.status }, notice),
         h('p', { className: rc.status },
-          joined ? t('remoteCenter.hostId', { hostId: state.hostId }) + ' · ' + (state.config === null || state.config === undefined ? '' : state.config.centerUrl) : t('remoteCenter.notConnected'),
+          joined ? t('remoteCenter.hostId', { hostId: state.hostId }) + ' · ' + centerKey : t('remoteCenter.notConnected'),
         ),
         invite === '' ? null : h('pre', { className: ccc.helpPre, 'data-mmdb-invite': '1' }, invite),
+        h('div', { className: ccc.section },
+          h('button', { type: 'button', className: rc.button + ' ' + rc.primary, 'data-mmdb-open-sessions': '1', disabled: !joined, onClick: () => props.openRemoteSessions() },
+            t('remoteCenter.openRemoteSessions')),
+          h('p', { className: ccc.meta }, t('remoteCenter.openRemoteSessionsHint')),
+        ),
         hosts === null ? null : h('div', { className: ccc.section },
           h('div', { className: rc.label }, t('remoteCenter.hosts', { online: onlineCount, total: hosts.length })),
           hostsError === '' ? null : h('p', { className: rc.error }, t('remoteCenter.hostsFailed', { message: hostsError })),
-          hosts.length === 0 ? h('p', { className: ccc.meta }, t('remoteCenter.noHosts')) : null,
-          hosts.length === 0 ? null : h('div', { className: ccc.section, 'data-mmdb-hosts': '1' },
-            hosts.map(host => h('div', { key: host.hostId, className: ccc.host, 'data-mmdb-host': host.hostId },
-              h('span', { className: ccc.hostName }, host.name || host.hostId),
-              host.hostId === state.hostId ? h('span', { className: ccc.tag }, t('remoteCenter.self')) : null,
-              h('span', { className: ccc.meta }, host.online === true ? t('remoteCenter.online') : t('remoteCenter.offline')),
-              host.platform ? h('span', { className: ccc.meta }, String(host.platform)) : null,
-              h('button', { type: 'button', className: rc.button, onClick: () => void openSessions(host.hostId) }, t('remoteCenter.openSessions')),
-            )),
-          ),
-        ),
-        selectedHostId === '' ? null : h('div', { className: ccc.section, 'data-mmdb-center-sessions': '1' },
-          h('div', { className: rc.label }, t('remoteCenter.sessionsOf', { name: selectedHostName() })),
-          sessionsBusy ? h('p', { className: ccc.meta }, t('remoteCenter.sessionsLoading')) : null,
-          sessionsError === '' ? null : h('p', { className: rc.error }, sessionsError),
-          sessions !== null && sessions.length === 0 ? h('p', { className: ccc.meta }, t('remoteCenter.noSessions')) : null,
-          sessions === null ? null : sessions.map(session => h('div', { key: session.sessionId, className: ccc.session, 'data-mmdb-center-session': session.sessionId },
-            h('span', null, session.title || (session.sessionId || '').slice(0, 8) || t('remoteCenter.noTitle')),
-            session.cwd ? h('span', { className: ccc.meta }, session.cwd) : null,
-            h('span', { className: ccc.meta }, session.running === true ? t('remoteCenter.running') : t('remoteCenter.idle')),
-            h('button', { type: 'button', className: rc.button, onClick: () => { setTargetSessionId(session.sessionId); setPromptNotice('') } },
-              session.sessionId === targetSessionId ? t('remoteCenter.selected') : t('remoteCenter.selectSession')),
-            session.running === true ? h('button', { type: 'button', className: rc.button, onClick: () => void cancelSession(session.sessionId) }, t('remoteCenter.cancel')) : null,
+          hosts.length === 0 ? h('p', { className: ccc.meta }, t('remoteCenter.noHosts')) : hosts.map(host => h('div', { key: host.hostId, className: ccc.host },
+            h('span', { className: ccc.hostName }, host.name || host.hostId),
+            host.hostId === state.hostId ? h('span', { className: ccc.tag }, t('remoteCenter.self')) : null,
+            h('span', { className: ccc.meta }, host.online === true ? t('remoteCenter.online') : t('remoteCenter.offline')),
           )),
-          targetSessionId === '' ? null : h('div', { className: ccc.section },
-            h('textarea', {
-              className: ccc.textarea,
-              'data-mmdb-center-prompt': '1',
-              value: promptText,
-              placeholder: t('remoteCenter.promptPlaceholder'),
-              onChange: (event) => setPromptText(event.currentTarget.value),
-            }),
-            h('div', { className: rc.actions },
-              h('button', { type: 'button', className: rc.button + ' ' + rc.primary, disabled: promptBusy || promptText.trim() === '', onClick: () => void sendPrompt() },
-                promptBusy ? t('remoteCenter.sending') : t('remoteCenter.send'),
-              ),
-            ),
-            promptNotice === '' ? null : h('p', { className: rc.status }, promptNotice),
-          ),
         ),
         h('details', { className: ccc.help },
           h('summary', null, t('remoteCenter.helpToggle')),
@@ -6397,13 +7180,26 @@ window.__ModuleLoader__.load({
           saveRemoteDeployment: async config => remoteValue(await queueRemote.setRemoteDeploymentConfig(config), 'save remote deployment'),
           deployRemoteDeployment: async () => remoteValue(await queueRemote.deployRemoteDeployment(), 'deploy remote deployment'),
         })
-                const remoteCenterInjected = () => ({
+        const openRemoteSessionsPanel = () => {
+          const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined
+          if (layout === undefined || layout === null || typeof layout.selectPanel !== 'function') throw new Error('queue-reorder: layout navigation unavailable')
+          layout.selectPanel(REMOTE_SESSIONS_PANEL)
+        }
+        const openLocalSession = (sessionId) => {
+          const uiWorkspace = ctx.get('uiWorkspace')
+          if (uiWorkspace === undefined) throw new Error('queue-reorder: workspace navigation unavailable')
+          uiWorkspace.openSession(sessionId)
+        }
+        const remoteCenterInjected = () => ({
           loadRemoteCenter: async () => remoteValue(await queueRemote.getRemoteCenter(), 'load remote center'),
           saveRemoteCenter: async config => remoteValue(await queueRemote.setRemoteCenterConfig(config), 'save remote center'),
           loadRemoteCenterHosts: async () => remoteValue(await queueRemote.getRemoteCenterHosts(), 'load remote center hosts'),
           listRemoteCenterSessions: async hostId => remoteValue(await queueRemote.remoteCenterListSessions({ hostId }), 'list remote center sessions'),
+          readRemoteCenterSession: async request => remoteValue(await queueRemote.remoteCenterReadSession(request), 'read remote center session'),
           sendRemoteCenterPrompt: async request => remoteValue(await queueRemote.remoteCenterSendPrompt(request), 'send remote center prompt'),
           cancelRemoteCenterSession: async request => remoteValue(await queueRemote.remoteCenterCancelSession(request), 'cancel remote center session'),
+          openLocalSession,
+          openRemoteSessions: openRemoteSessionsPanel,
         })
         const dshBetterSettingsInjected = () => ({ ...approvalReviewInjected(), ...queueSubmitInjected(), ...remoteDeploymentInjected(), ...remoteCenterInjected() })
         const bundleConfigInjected = dshBetterSettingsInjected
@@ -6446,6 +7242,19 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: dshBetterSettingsInjected,
         }, DshBetterPanel))
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: REMOTE_SESSIONS_PANEL,
+          locale: NS,
+          inject: remoteCenterInjected,
+        }, RemoteSessionsPage))
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: REMOTE_SESSIONS_PANEL,
+          order: 15,
+          label: () => ctx.locale.bind(NS)('remoteSession.panel'),
+          locale: NS,
+        }, RemoteSessionsIcon))
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config',
           key: PACKAGE,
@@ -6629,7 +7438,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, queueEditReturnStep, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY, findUserMessageContent, messageEditAttachmentCount, deleteMessageWithRetry },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, queueEditReturnStep, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY, findUserMessageContent, messageEditAttachmentCount, deleteMessageWithRetry, RemoteSessionsPage, RemoteSessionsIcon },
     }
   },
 })

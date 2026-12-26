@@ -1013,6 +1013,7 @@ export function createQueueReorderService(ctx, options = {}) {
     now: options.remoteCenterNow,
     sessionController: {
       list: (request, signal) => ctx.sessionController.list(request, signal),
+      events: (request, signal) => ctx.sessionController.events(request, signal),
       prompt: (request, signal) => ctx.sessionController.prompt(request, signal),
       cancel: (request, signal) => ctx.sessionController.cancel(request, signal),
     },
@@ -1581,6 +1582,26 @@ export function createQueueReorderService(ctx, options = {}) {
     async remoteCenterListSessions(request) {
       assertRemoteHostId(request?.hostId)
       return remoteCenter.request(request.hostId, 'sessions.list')
+    },
+    async remoteCenterReadSession(request) {
+      assertRemoteHostId(request?.hostId)
+      if (request === null || typeof request !== 'object' || Array.isArray(request)) throw new TypeError('queueReorder: remote history request must be an object')
+      for (const key of Object.keys(request)) {
+        if (key !== 'hostId' && key !== 'sessionId' && key !== 'beforeSeq' && key !== 'maxMessages') {
+          throw new TypeError(`queueReorder: unexpected remote history request field "${key}"`)
+        }
+      }
+      if (typeof request.sessionId !== 'string' || request.sessionId === '') throw new TypeError('queueReorder: remote history sessionId must be a non-empty string')
+      if (request.beforeSeq !== undefined && (!Number.isSafeInteger(request.beforeSeq) || request.beforeSeq < 0)) {
+        throw new TypeError('queueReorder: remote history beforeSeq must be a non-negative integer')
+      }
+      if (request.maxMessages !== undefined && (!Number.isSafeInteger(request.maxMessages) || request.maxMessages < 1 || request.maxMessages > 50)) {
+        throw new TypeError('queueReorder: remote history maxMessages must be an integer from 1 to 50')
+      }
+      const payload = { sessionId: request.sessionId }
+      if (request.beforeSeq !== undefined) payload.beforeSeq = request.beforeSeq
+      if (request.maxMessages !== undefined) payload.maxMessages = request.maxMessages
+      return remoteCenter.request(request.hostId, 'session.history', payload, 20000)
     },
     async remoteCenterSendPrompt(request, signal) {
       signal?.throwIfAborted?.()

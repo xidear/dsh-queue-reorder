@@ -22,6 +22,7 @@ CENTER_LOCK = threading.Lock()
 DEFAULT_CENTER_CODE = "CHANGE-ME-CENTER-CODE"
 ONLINE_MS = 15000
 MAX_RESULTS = 300
+RESULT_TTL_MS = 10 * 60 * 1000
 
 
 def now_ms():
@@ -238,6 +239,11 @@ class Handler(BaseHTTPRequestHandler):
                 'error': str(data.get('error') or ''),
                 'finishedAt': now_ms(),
             }
+            cutoff = now_ms() - RESULT_TTL_MS
+            state['results'] = {
+                key: value for key, value in state['results'].items()
+                if int(value.get('finishedAt', 0)) >= cutoff
+            }
             if len(state['results']) > MAX_RESULTS:
                 ordered = sorted(state['results'].items(), key=lambda item: item[1].get('finishedAt', 0))
                 state['results'] = dict(ordered[-MAX_RESULTS:])
@@ -251,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, 'bad json: %s' % error)
         host_id = data.get('hostId')
         command_type = data.get('type')
-        if command_type not in ('sessions.list', 'session.prompt', 'session.cancel'):
+        if command_type not in ('sessions.list', 'session.history', 'session.prompt', 'session.cancel'):
             return self._error(400, 'unsupported command type')
         with CENTER_LOCK:
             state = load_center_state()
