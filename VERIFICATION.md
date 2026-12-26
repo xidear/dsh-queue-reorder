@@ -1,5 +1,12 @@
 # 验证记录
 
+## 1.9.1：清除“清除后续重发”的重复成功提醒（2026-12-26，Windows 严格隔离）
+
+- **改动**：当前会话清除后续重发成功后，不再调用 `notify('info', …)` 弹出“已清除后续内容，并重新发送了这条消息”，并移除中英文 `message.editRewound` 文案；编辑框照常关闭，旧回合隐藏，新消息与新回复直接显示。分叉成功提醒、失败与错误提醒保留。
+- **严格隔离**：用 `git archive HEAD` 导出到 `C:\Users\admin\AppData\Local\Temp\dsh-rewind-toast-iso-20261226\work` 并覆盖本次改动；DSH `0.3.0-rc.5`，独立 `DSH_HOME=...\home\.dsh`、端口 `60499`、独立 headless Edge 1360×900，profile 的 `dsh-queue-reorder` junction 指向导出副本。另备旧 HEAD 的 `...\baseline-work` / `baseline-home` / 端口 `60498` 做对照。全程未调用 `plugin_manager`，未改 `C:\Users\admin\.dsh`、当前 profile/会话，未刷新或重启正在运行的 Desktop（`127.0.0.1:49977`）；测试后隔离宿主已停止，临时目录及 WSL 副本已清理。
+- **单元**：在 WSL Ubuntu 24.04 独立副本 `/tmp/dsh-rewind-toast-linux-20261226/work`（Linux Node v22.22.3）执行 `node test/plugin.test.mjs`：**69 / 69 通过**（无跳过）。本机 Windows Node 执行同一套件时，既有 remote-deploy 用例因硬编码 `/usr/bin/tar`、`python3` 只过 66 / 69，与本次改动无关。
+- **隔离 UI 对照（真实 DSH 重发）**：新会话发送两轮并收到回复，点第一条用户消息的编辑按钮，改为新文案后选择“清除后续，在当前会话重发”。从点击前就开始用 `MutationObserver` 监听正文，覆盖对话框关闭到新回复完成的整个过程。旧版 1.9.0 复现了该提醒仍显示（截图 `artifacts/rewind-toast-removed/baseline/after-rewind-complete.png`）；1.9.1 在对话框关闭瞬间与之后均未观察到提醒文案或残留 locale key（截图 `artifacts/rewind-toast-removed/after-rewind-sent.png`、`after-rewind-complete.png`）。两版均确认旧两轮消息/回复已隐藏、编辑后的消息与新回复可见、编辑框关闭、控制台错误 0。证据：`artifacts/rewind-toast-removed/evidence.json`、`baseline/evidence.json`（gitignore）。
+
 ## 1.9.0：删除加固 + 编辑已提交消息（2026-12-26，macOS 严格隔离）
 
 - **严格隔离**：改代码只在独立 worktree `/Users/xidear/Projects/make-my-dsh-better-msg-edit`（分支 `feat/edit-submitted-messages`）；测试宿主用独立 `DSH_HOME=/private/tmp/dsh-msg-edit-home/.dsh`、独立端口 `60395`、独立 headless Chromium（Playwright 1.65.1，1360×900）。`~/.dsh` 只做只读复制（settings、credentials、web profile），profile 的插件 symlink 指向该 worktree；未调 plugin_manager、未重启/刷新用户正在用的 Desktop，也未写原会话。
