@@ -106,6 +106,7 @@ export function summarizeRemoteSession(item) {
   }
   if (typeof item.cwd === 'string' && item.cwd !== '') summary.cwd = item.cwd
   if (typeof item.blank === 'boolean') summary.blank = item.blank
+  if (typeof item.archived === 'boolean') summary.archived = item.archived
   if (typeof item.origin === 'string') summary.origin = item.origin
   if (typeof item.parentSessionId === 'string') summary.parentSessionId = item.parentSessionId
   return summary
@@ -231,7 +232,12 @@ export function createRemoteCenterMember(options = {}) {
     const signal = AbortSignal.timeout(15000)
     if (command.type === 'sessions.list') {
       const value = await controller.list({}, signal)
-      return { items: (value.items ?? []).map(summarizeRemoteSession) }
+      const archivedIds = new Set(Array.isArray(controller.archivedSessionIds) ? controller.archivedSessionIds : [])
+      return { items: (value.items ?? []).map(item => {
+        const summary = summarizeRemoteSession(item)
+        if (archivedIds.has(summary.sessionId)) summary.archived = true
+        return summary
+      }) }
     }
     if (command.type === 'session.history') {
       const payload = command.payload ?? {}

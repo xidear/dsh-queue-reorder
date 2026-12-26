@@ -494,6 +494,7 @@ window.__ModuleLoader__.load({
       'remoteSession.noSessions': '这台 DSH 没有可见会话。',
       'remoteSession.noMatch': '没有匹配的会话。',
       'remoteSession.oldHost': '这台主机还没升级到最新版，未回传会话标题；请在那台 DSH 更新 mmdb 后再刷新。',
+      'remoteSession.archivedHidden': '已隐藏 {n} 条已归档会话（含 Mnemon 自动审查）；搜索可查看。',
       'remoteSession.showMoreCount': '共 {total} 个会话，显示最近 {shown} 个；输入关键字可缩小范围。',
       'remoteSession.collapseAll': '折叠全部主机',
       'remoteSession.expandAll': '展开全部主机',
@@ -960,6 +961,7 @@ window.__ModuleLoader__.load({
       'remoteSession.noSessions': 'This DSH host has no visible sessions.',
       'remoteSession.noMatch': 'No matching sessions.',
       'remoteSession.oldHost': 'This host has not been updated yet and sent no session titles. Update mmdb on that DSH and refresh.',
+      'remoteSession.archivedHidden': '{n} archived sessions hidden (including Mnemon automatic reviews); search to see them.',
       'remoteSession.showMoreCount': '{total} sessions; showing the newest {shown}. Type a keyword to narrow the list.',
       'remoteSession.collapseAll': 'Collapse all hosts',
       'remoteSession.expandAll': 'Expand all hosts',
@@ -5544,7 +5546,7 @@ window.__ModuleLoader__.load({
       const [hostsError, setHostsError] = useState('')
       const [sessionsByHost, setSessionsByHost] = useState(() => {
         const initial = {}
-        for (const [hostId, entry] of remoteSessionListCache) initial[hostId] = { status: 'ready', items: entry.items, error: '', fetchedAt: entry.fetchedAt }
+        for (const [hostId, entry] of remoteSessionListCache) initial[hostId] = { status: 'ready', items: entry.items, error: '', fetchedAt: entry.fetchedAt, archivedCount: entry.archivedCount ?? 0 }
         return initial
       })
       const [query, setQuery] = useState('')
@@ -5600,7 +5602,7 @@ window.__ModuleLoader__.load({
           setSessionsByHost(previous => {
             const old = previous[hostId]
             if (old !== undefined && old.status === 'ready' && old.fetchedAt === cached.fetchedAt) return previous
-            return { ...previous, [hostId]: { status: 'ready', items: cached.items, error: '', fetchedAt: cached.fetchedAt } }
+            return { ...previous, [hostId]: { status: 'ready', items: cached.items, error: '', fetchedAt: cached.fetchedAt, archivedCount: cached.archivedCount ?? 0 } }
           })
           return
         }
@@ -5609,7 +5611,7 @@ window.__ModuleLoader__.load({
         setSessionsByHost(previous => {
           const old = previous[hostId]
           if (old !== undefined && Array.isArray(old.items)) return { ...previous, [hostId]: { ...old, status: 'ready', refreshing: true, error: '' } }
-          if (cached !== undefined) return { ...previous, [hostId]: { status: 'ready', items: cached.items, error: '', fetchedAt: cached.fetchedAt, refreshing: true } }
+          if (cached !== undefined) return { ...previous, [hostId]: { status: 'ready', items: cached.items, error: '', fetchedAt: cached.fetchedAt, archivedCount: cached.archivedCount ?? 0, refreshing: true } }
           return { ...previous, [hostId]: { status: 'loading', refreshing: true, error: '' } }
         })
         try {
@@ -5617,9 +5619,10 @@ window.__ModuleLoader__.load({
           const items = (Array.isArray(value.items) ? value.items : []).filter(item =>
             item !== null && typeof item === 'object' && typeof item.sessionId === 'string' && item.sessionId !== ''
             && item.origin !== 'subagent' && item.origin !== 'side')
+          const archivedCount = items.filter(item => item.archived === true).length
           const fetchedAt = Date.now()
-          remoteSessionListCache.set(hostId, { items, fetchedAt })
-          setSessionsByHost(previous => ({ ...previous, [hostId]: { status: 'ready', items, error: '', fetchedAt, refreshing: false } }))
+          remoteSessionListCache.set(hostId, { items, fetchedAt, archivedCount })
+          setSessionsByHost(previous => ({ ...previous, [hostId]: { status: 'ready', items, error: '', fetchedAt, refreshing: false, archivedCount } }))
         } catch (failure) {
           setSessionsByHost(previous => {
             const old = previous[hostId]
@@ -5872,7 +5875,12 @@ window.__ModuleLoader__.load({
 
       const renderHost = (host) => {
         const state = sessionsByHost[host.hostId]
-        const items = state !== undefined && Array.isArray(state.items) ? state.items : []
+        const allItems = state !== undefined && Array.isArray(state.items) ? state.items : []
+        // Match the native DSH sidebar: archived sessions (including Mnemon idle-review
+        // runs) stay hidden unless the user explicitly searches for them.
+        const visibleItems = needle === '' ? allItems.filter(session => session.archived !== true) : allItems
+        const archivedHidden = allItems.length - visibleItems.length
+        const items = visibleItems
         const matched = needle === '' ? items : items.filter(session =>
           [session.title, session.cwd, session.sessionId].some(value => typeof value === 'string' && value.toLowerCase().includes(needle)))
         const collapsed = collapsedHosts !== null && collapsedHosts.has(host.hostId) && !(needle !== '' && matched.length > 0)
@@ -5895,6 +5903,7 @@ window.__ModuleLoader__.load({
           body.push(h('p', { key: 'nomatch', className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.noMatch')))
         } else {
           if (titled === 0) body.push(h('p', { key: 'old-host', className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.oldHost')))
+          if (archivedHidden > 0) body.push(h('p', { key: 'archived-hidden', className: 'dsh-queue-reorder-remoteNote' }, t('remoteSession.archivedHidden', { n: archivedHidden })))
           const workspaceGroups = []
           const workspaceIndex = new Map()
           for (const session of matched) {

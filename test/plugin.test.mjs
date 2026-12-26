@@ -3382,7 +3382,7 @@ test('MMDB Remote center member joins, heartbeats and executes remote list/promp
     const center = fakeRemoteCenter()
     const calls = []
     const controller = {
-      async list() { calls.push(['list']); return { items: [{ sessionId: 's1', cwd: '/w', running: false, updatedAt: 1, projections: { kind: 'sequenced', asOfSeq: 2, values: { title: 'Remote title' } } }] } },
+      async list() { calls.push(['list']); return { items: [{ sessionId: 's1', cwd: '/w', running: false, updatedAt: 1, projections: { kind: 'sequenced', asOfSeq: 2, values: { title: 'Remote title' } } }, { sessionId: 's-archived', cwd: '/w', running: false, updatedAt: 1, projections: { kind: 'sequenced', asOfSeq: 2, values: { title: 'Mnemon · Idle review' } } }] } },
       async events(request) {
         calls.push(['events', request])
         return {
@@ -3396,6 +3396,7 @@ test('MMDB Remote center member joins, heartbeats and executes remote list/promp
       },
       async prompt(request) { calls.push(['prompt', request]); return { accepted: true } },
       async cancel(request) { calls.push(['cancel', request]); return { accepted: true } },
+      archivedSessionIds: ['s-archived'],
     }
     const file = join(dir, 'remote-center.json')
     const member = createRemoteCenterMember({ file, fetchImpl: center.fetchImpl, sessionController: controller, heartbeatMs: 50 })
@@ -3406,7 +3407,10 @@ test('MMDB Remote center member joins, heartbeats and executes remote list/promp
     assert.ok(state.hostId)
     const listPromise = member.request(state.hostId, 'sessions.list')
     await member.tick()
-    assert.deepEqual(await listPromise, { items: [{ sessionId: 's1', cwd: '/w', running: false, agentAvailable: false, updatedAt: 1, title: 'Remote title' }] })
+    assert.deepEqual(await listPromise, { items: [
+      { sessionId: 's1', cwd: '/w', running: false, agentAvailable: false, updatedAt: 1, title: 'Remote title' },
+      { sessionId: 's-archived', cwd: '/w', running: false, agentAvailable: false, updatedAt: 1, title: 'Mnemon · Idle review', archived: true },
+    ] })
     const historyPromise = member.request(state.hostId, 'session.history', { sessionId: 's1' })
     await member.tick()
     assert.deepEqual(await historyPromise, {

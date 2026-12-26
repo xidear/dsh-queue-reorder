@@ -1016,6 +1016,11 @@ export function createQueueReorderService(ctx, options = {}) {
       events: (request, signal) => ctx.sessionController.events(request, signal),
       prompt: (request, signal) => ctx.sessionController.prompt(request, signal),
       cancel: (request, signal) => ctx.sessionController.cancel(request, signal),
+      get archivedSessionIds() {
+        const registry = typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : ctx.workspaceRegistry
+        const ids = registry?.archivedSessionIds
+        return Array.isArray(ids) ? ids : []
+      },
     },
   })
   const approvalAnalyses = options.approvalAnalyses ?? new Map()
