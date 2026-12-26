@@ -290,3 +290,13 @@ node --test test/*.test.mjs
 ## 开源许可
 
 本项目以 [MIT License](LICENSE) 开源，欢迎提交 Issue 与 Pull Request。
+
+## 防泄漏约束
+
+仓库里不得写入真实的中心口令、SSH 私钥、keystore 口令或 API token；连接资料只保存在各机的 `$DSH_HOME/better-tools/remote-center.json`（不入库），需要分享时私聊发送。仓库叠了这些约束：
+
+1. 本地 hooks：每个 clone 执行一次 `npm run hooks:install`（等价 `git config core.hooksPath .githooks`）。`pre-commit` 扫描暂存区，`pre-push` 扫描 HEAD 和最新提交信息；也可手动 `npm run secrets:check`。
+2. GitHub Actions：`.github/workflows/secret-scan.yml` 在 push / pull_request 上运行 `secret-scan`；main 的分支保护要求该检查通过、必须走分支/PR，且管理员也受约束。
+3. GitHub 原生 Secret scanning + Push protection 已开启；扫描脚本额外覆盖 `mmdb-<至少 20 个字符>` 形态的中心口令、旧 `mmdb-remote-YYYY` 形态、私钥块、常见 Git 托管/云 token 与带凭据的 URL。
+
+若扫描命中，先移出并轮换已经推过的凭据再提交；`CHANGE-ME-...`、example、test 等占位值会自动放过。

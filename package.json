@@ -12,7 +12,9 @@
     "url": "https://github.com/xidear/dsh-queue-reorder/issues"
   },
   "scripts": {
-    "test": "node test/plugin.test.mjs"
+    "test": "node test/plugin.test.mjs",
+    "secrets:check": "node scripts/check-secrets.mjs --head",
+    "hooks:install": "git config core.hooksPath .githooks"
   },
   "type": "module",
   "exports": {
