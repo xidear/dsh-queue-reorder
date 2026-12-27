@@ -8,6 +8,7 @@ import path from 'node:path'
 import { runMechanicalChecks } from './approval-mechanical.js'
 import { createRemoteDeploymentManager } from './remote-deploy.js'
 import { createRemoteCenterMember } from './remote-center.js'
+import { localDshWebConnection } from './remote-web-tunnel.js'
 
 const SERVICE_KEY = 'queueReorder'
 // Cordis uses this global symbol to recognise services whose methods read the
@@ -1011,10 +1012,19 @@ export function createQueueReorderService(ctx, options = {}) {
     fetchImpl: options.fetchImpl,
     heartbeatMs: options.remoteCenterHeartbeatMs,
     now: options.remoteCenterNow,
+    localWeb: options.remoteCenterLocalWeb ?? (() => localDshWebConnection(ctx, { fetchImpl: options.localWebFetchImpl ?? globalThis.fetch })),
+    webSocketImpl: options.remoteWebSocketImpl,
+    webTunnelWarn: options.remoteWebTunnelWarn,
     sessionController: {
       list: (request, signal) => ctx.sessionController.list(request, signal),
+      events: (request, signal) => ctx.sessionController.events(request, signal),
       prompt: (request, signal) => ctx.sessionController.prompt(request, signal),
       cancel: (request, signal) => ctx.sessionController.cancel(request, signal),
+      get archivedSessionIds() {
+        const registry = typeof ctx.get === 'function' ? ctx.get('workspaceRegistry') : ctx.workspaceRegistry
+        const ids = registry?.archivedSessionIds
+        return Array.isArray(ids) ? ids : []
+      },
     },
   })
   const approvalAnalyses = options.approvalAnalyses ?? new Map()
@@ -1581,6 +1591,26 @@ export function createQueueReorderService(ctx, options = {}) {
     async remoteCenterListSessions(request) {
       assertRemoteHostId(request?.hostId)
       return remoteCenter.request(request.hostId, 'sessions.list')
+    },
+    async remoteCenterReadSession(request) {
+      assertRemoteHostId(request?.hostId)
+      if (request === null || typeof request !== 'object' || Array.isArray(request)) throw new TypeError('queueReorder: remote history request must be an object')
+      for (const key of Object.keys(request)) {
+        if (key !== 'hostId' && key !== 'sessionId' && key !== 'beforeSeq' && key !== 'maxMessages') {
+          throw new TypeError(`queueReorder: unexpected remote history request field "${key}"`)
+        }
+      }
+      if (typeof request.sessionId !== 'string' || request.sessionId === '') throw new TypeError('queueReorder: remote history sessionId must be a non-empty string')
+      if (request.beforeSeq !== undefined && (!Number.isSafeInteger(request.beforeSeq) || request.beforeSeq < 0)) {
+        throw new TypeError('queueReorder: remote history beforeSeq must be a non-negative integer')
+      }
+      if (request.maxMessages !== undefined && (!Number.isSafeInteger(request.maxMessages) || request.maxMessages < 1 || request.maxMessages > 50)) {
+        throw new TypeError('queueReorder: remote history maxMessages must be an integer from 1 to 50')
+      }
+      const payload = { sessionId: request.sessionId }
+      if (request.beforeSeq !== undefined) payload.beforeSeq = request.beforeSeq
+      if (request.maxMessages !== undefined) payload.maxMessages = request.maxMessages
+      return remoteCenter.request(request.hostId, 'session.history', payload, 20000)
     },
     async remoteCenterSendPrompt(request, signal) {
       signal?.throwIfAborted?.()

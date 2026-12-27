@@ -12,10 +12,106 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { createRemoteWebTunnel } from './remote-web-tunnel.js'
 
 export const MMDB_REMOTE_CENTER_CODE = 'CHANGE-ME-CENTER-CODE'
 export const REMOTE_CENTER_HEARTBEAT_MS = 3000
 export const REMOTE_CENTER_ONLINE_MS = 15000
+export const REMOTE_CENTER_HISTORY_MAX_MESSAGES = 30
+
+const HISTORY_TEXT_BUDGET = 160000
+const HISTORY_TEXT_LIMITS = { user: 8000, assistant: 8000, 'tool-call': 2000, 'tool-result': 2500 }
+
+function historyText(content) {
+  if (!Array.isArray(content)) return ''
+  const parts = []
+  for (const block of content) {
+    if (block !== null && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+  }
+  return parts.join('\n')
+}
+
+function clipHistoryText(value, limit) {
+  return value.length > limit ? value.slice(0, limit) + '\n…（已截断）' : value
+}
+
+/**
+ * Turn one session history page into a compact, read-only transcript. Tool streams
+ * and provider replay data are omitted; text is clipped so a page fits the center.
+ * @param records - `sessionController.events()` records, oldest first.
+ */
+export function summarizeRemoteHistory(records) {
+  const items = []
+  for (const record of Array.isArray(records) ? records : []) {
+    const event = record?.type === 'event' ? record.event : record
+    if (event === null || typeof event !== 'object') continue
+    if (event.surfaceOp !== undefined && event.surfaceOp !== 'append') continue
+    const seq = typeof event.seq === 'number' ? event.seq : 0
+    const time = typeof event.time === 'number' ? event.time : 0
+    const data = event.data ?? {}
+    if (event.type === 'user/message') {
+      // DSH records injected context (files, skills, reminders) as user/message too.
+      if (data.source?.kind !== 'user') continue
+      const blocks = Array.isArray(data.content) ? data.content : []
+      const text = historyText(blocks)
+      const media = blocks.filter(block => block !== null && typeof block === 'object' && block.type !== 'text').length
+      if (text.trim() === '' && media === 0) continue
+      items.push({ seq, time, role: 'user', text: clipHistoryText(text, HISTORY_TEXT_LIMITS.user), media })
+    } else if (event.type === 'assistant/message') {
+      const blocks = Array.isArray(data.message?.content) ? data.message.content : []
+      const text = historyText(blocks)
+      if (text.trim() === '') continue
+      items.push({ seq, time, role: 'assistant', text: clipHistoryText(text, HISTORY_TEXT_LIMITS.assistant) })
+    } else if (event.type === 'tool/call') {
+      const args = typeof data.arguments === 'string' ? data.arguments : JSON.stringify(data.arguments ?? '')
+      items.push({
+        seq, time, role: 'tool-call', name: String(data.name ?? 'tool'), callId: String(data.callId ?? ''),
+        text: clipHistoryText(args, HISTORY_TEXT_LIMITS['tool-call']),
+      })
+    } else if (event.type === 'tool/result') {
+      const message = data.message ?? {}
+      const text = historyText(message.content)
+      if (text.trim() === '') continue
+      items.push({
+        seq, time, role: 'tool-result', callId: String(message.toolCallId ?? ''), error: message.isError === true,
+        text: clipHistoryText(text, HISTORY_TEXT_LIMITS['tool-result']),
+      })
+    }
+  }
+  // Keep the newest contiguous suffix: a heavy tool page must not bloat center state.
+  let start = items.length
+  let used = 0
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const cost = items[index].text.length + 160
+    if (used + cost > HISTORY_TEXT_BUDGET) break
+    used += cost
+    start = index
+  }
+  return { items: items.slice(start), omitted: start }
+}
+
+/**
+ * Project one controller list row. DSH carries the title under projections.values.title,
+ * not at the top level; without that only a session id prefix can be shown.
+ */
+export function summarizeRemoteSession(item) {
+  const summary = {
+    sessionId: String(item.sessionId ?? ''),
+    running: item.running === true,
+    agentAvailable: item.agentAvailable === true,
+    updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : 0,
+  }
+  const candidates = [item.projections?.values?.title, item.projections?.title?.value, item.projections?.title]
+  for (const title of candidates) {
+    if (typeof title === 'string' && title.trim() !== '') { summary.title = title; break }
+  }
+  if (typeof item.cwd === 'string' && item.cwd !== '') summary.cwd = item.cwd
+  if (typeof item.blank === 'boolean') summary.blank = item.blank
+  if (typeof item.archived === 'boolean') summary.archived = item.archived
+  if (typeof item.origin === 'string') summary.origin = item.origin
+  if (typeof item.parentSessionId === 'string') summary.parentSessionId = item.parentSessionId
+  return summary
+}
 
 export function defaultRemoteCenterFile() {
   const home = process.env.DSH_HOME || path.join(homedir(), '.dsh')
@@ -92,6 +188,16 @@ export function createRemoteCenterMember(options = {}) {
   let timer = null
   let ticking = false
   let started = false
+  const webTunnel = typeof options.localWeb === 'function'
+    ? createRemoteWebTunnel({
+        getCenterUrl: () => config?.centerUrl ?? '',
+        getHostId: () => hostId ?? '',
+        getCode: () => config?.code ?? '',
+        getLocalWeb: options.localWeb,
+        WebSocketImpl: options.webSocketImpl,
+        onWarn: options.webTunnelWarn,
+      })
+    : null
 
   try {
     const doc = JSON.parse(readFileSync(file, 'utf8'))
@@ -131,27 +237,39 @@ export function createRemoteCenterMember(options = {}) {
     return hostId
   }
 
-  function sessionSummary(item) {
-    const summary = {
-      sessionId: String(item.sessionId ?? ''),
-      running: item.running === true,
-      agentAvailable: item.agentAvailable === true,
-      updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : 0,
-    }
-    if (typeof item.cwd === 'string' && item.cwd !== '') summary.cwd = item.cwd
-    if (typeof item.blank === 'boolean') summary.blank = item.blank
-    const title = item.projections?.title?.value ?? item.projections?.title
-    if (typeof title === 'string' && title !== '') summary.title = title
-    return summary
-  }
-
   async function execute(command) {
     const controller = sessions
     if (controller === null || controller === undefined) throw new Error('queueReorder: session controller is unavailable')
     const signal = AbortSignal.timeout(15000)
     if (command.type === 'sessions.list') {
       const value = await controller.list({}, signal)
-      return { items: (value.items ?? []).map(sessionSummary) }
+      const archivedIds = new Set(Array.isArray(controller.archivedSessionIds) ? controller.archivedSessionIds : [])
+      return { items: (value.items ?? []).map(item => {
+        const summary = summarizeRemoteSession(item)
+        if (archivedIds.has(summary.sessionId)) summary.archived = true
+        return summary
+      }) }
+    }
+    if (command.type === 'session.history') {
+      const payload = command.payload ?? {}
+      if (typeof payload.sessionId !== 'string' || payload.sessionId === '') throw new Error('queueReorder: remote history needs a sessionId')
+      if (typeof controller.events !== 'function') throw new Error('queueReorder: this host does not expose session history')
+      const beforeSeq = payload.beforeSeq
+      if (beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq < 0)) throw new Error('queueReorder: remote history beforeSeq must be a non-negative integer')
+      const requested = Number.isSafeInteger(payload.maxMessages) && payload.maxMessages > 0 ? payload.maxMessages : REMOTE_CENTER_HISTORY_MAX_MESSAGES
+      const maxMessages = Math.min(50, Math.max(1, requested))
+      const value = await controller.events({
+        address: { kind: 'session', sessionId: payload.sessionId },
+        ...(beforeSeq === undefined ? {} : { beforeSeq }),
+        maxMessages,
+      }, signal)
+      const transcript = summarizeRemoteHistory(value.records)
+      return {
+        sessionId: payload.sessionId,
+        cursor: typeof value.cursor === 'number' ? value.cursor : null,
+        hasMore: value.hasMore === true || transcript.omitted > 0,
+        items: transcript.items,
+      }
     }
     if (command.type === 'session.prompt') {
       const payload = command.payload ?? {}
@@ -208,6 +326,7 @@ export function createRemoteCenterMember(options = {}) {
       timer = setInterval(() => { void tick() }, heartbeatMs)
       if (typeof timer.unref === 'function') timer.unref()
       void tick()
+      webTunnel?.start()
     }
   }
 
@@ -215,6 +334,7 @@ export function createRemoteCenterMember(options = {}) {
     if (timer !== null) clearInterval(timer)
     timer = null
     started = false
+    webTunnel?.stop()
   }
 
   return {
@@ -232,6 +352,7 @@ export function createRemoteCenterMember(options = {}) {
       await writeDoc()
       await join()
       start()
+      webTunnel?.restart()
       void tick()
       return this.getState()
     },

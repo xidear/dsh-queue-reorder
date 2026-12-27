@@ -1,5 +1,14 @@
 # 验证记录
 
+## 1.11.0：远程会话嵌入完整原生 DSH 界面（2026-12-27，Windows 严格隔离）
+
+- **演进**：1.10.4 的远程详情页是插件自绘的精简 transcript/输入框，没有模型选择、原生停止、环境/统计/工具卡或插件 UI。1.11.0 把详情页换成**远端主机自己的完整 DSH Web 界面**；外层「主机→工作区→会话」目录继续保留，点击会话时嵌入该主机的原生界面并选中目标会话。
+- **实现**：`remote-web-tunnel.js` 在 Host 获取 `webServer.getOrigin()`，通过 `webserver/entry-url` 收集带本次进程 token 的入口、换成本机回环 Cookie；以原生 Node WebSocket 连中心 `/api/ui-tunnel`，用 `net`/`tls` 把每个浏览器流接到本机 DSH web server（原始字节隧道）。`remote-assets/server.py` 新增主机控制 WS、`/remote-ui/<hostId>/...` HTTP/WS 通道与 `/remote-ui-open/<hostId>` 选会话预置页；请求的头改写为回环 Host/Origin/Sec-Fetch-Site 并注入主机 Cookie，响应与 WebSocket 帧原样透传（gzip/chunked/压缩 WS 均保真）。`client.js` 在 `host.webTunnel === true` 时渲染 iframe，旧主机继续用旧 transcript 回退；旧版自动 transcript 轮询在原生 iframe 模式下停止。
+- **严格隔离**：在独立 worktree `D:\works\make-my-dsh-better-native-ui`（分支 `feat/remote-native-dsh`）开发；隔离中心 `127.0.0.1:62010` + 两台隔离 DSH（viewer 62011、remote 62012，`0.3.0-rc.5`，各自复制 `headsubmit` profile 并把插件 junction 指向 worktree），全部位于 `%TEMP%\dsh-native-remote-ui-iso-20261227`，使用独立 headless Edge。全程未触碰运行中的本机 DSH（`127.0.0.1:64914`）或线上中心服务器 `proxy.tangpande.cn:19393`。
+- **单测**：`node test/plugin.test.mjs` 在 WSL Ubuntu 24.04 的隔离副本用 Node v22.22.3 跑 **73 / 73 通过**（新增本机入口→Cookie、隧道 hello 与中心原始 HTTP 隧道三条断言）。另用假 host 对中心原始隧道做了真实 HTTP GET/POST 与 WebSocket 回显验证（请求头改写为 `Host: 127.0.0.1:<port>`、`Origin: http://127.0.0.1:<port>`、`Sec-Fetch-Site: same-origin`，注入本地 Cookie）。
+- **真实隔离 UI**：两台主机均在 `/api/hosts` 上报 `webTunnel: true`。从 viewer 的远程会话页点「测试仅回复指定字符串」，iframe 跳到中心 `/remote-ui/<hostId>/` 并恢复该会话；模型选择菜单可展开出 **10 个可选模型**；本插件两个 composer 入口（搜索/宏）存在且流程宏弹窗可开；发送带 `Start-Sleep` 的指令后原生 `停止生成` 按钮出现、点击后状态变「已停止」。等待 17 秒期间 iframe 的 window 标记保持一致（无整页重载）；抓到 `ws://127.0.0.1:62010/remote-ui/<hostId>/api/remote.mux` 的 70+ 个收发帧，控制台错误 0。截图：`artifacts/native-remote-ui/native-remote-ui-viewer.png`、`native-remote-ui-running.png`、`native-remote-ui-after-stop.png`；验证脚本 `artifacts/native-remote-ui/verify-native-remote.mjs`。
+- **兼容性**：旧主机或旧中心缺少 `webTunnel` 时继续走原 transcript 回退；旧中心对 `/api/ui-tunnel` 的 404 不会影响心跳/命令。`package.json` 同步把此前遗漏的 `remote-center.js` 与新的 `remote-web-tunnel.js` 纳入发布文件。
+
 ## 1.9.1：清除“清除后续重发”的重复成功提醒（2026-12-26，Windows 严格隔离）
 
 - **改动**：当前会话清除后续重发成功后，不再调用 `notify('info', …)` 弹出“已清除后续内容，并重新发送了这条消息”，并移除中英文 `message.editRewound` 文案；编辑框照常关闭，旧回合隐藏，新消息与新回复直接显示。分叉成功提醒、失败与错误提醒保留。

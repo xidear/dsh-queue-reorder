@@ -1115,6 +1115,13 @@ const remoteCenterSessionsRequestCodec = Object.freeze({
   create: () => ({ parse: value => value }),
   jsonSchema: { type: 'object' },
 })
+const remoteCenterHistoryRequestCodec = Object.freeze({
+  mode: 'strict',
+  typeSymbol: 'dsh-queue-reorder#RemoteCenterHistoryRequest',
+  description: 'Remote host, session and paging cursor whose transcript should be read.',
+  create: () => ({ parse: value => value }),
+  jsonSchema: { type: 'object' },
+})
 const remoteCenterPromptRequestCodec = Object.freeze({
   mode: 'strict',
   typeSymbol: 'dsh-queue-reorder#RemoteCenterPromptRequest',
@@ -1185,6 +1192,24 @@ export const REMOTE_CENTER_SESSIONS_DESCRIPTOR = Object.freeze({
     source: 'json',
     codec: remoteCenterSessionsRequestCodec,
     strictCodec: remoteCenterSessionsRequestCodec,
+  }],
+  result: remoteCenterResultCodec,
+})
+
+export const REMOTE_CENTER_HISTORY_DESCRIPTOR = Object.freeze({
+  id: `${QUEUE_REORDER_PACKAGE}#queueReorder/remoteCenterReadSession`,
+  service: QUEUE_REORDER_SERVICE,
+  namespace: QUEUE_REORDER_SERVICE,
+  method: 'remoteCenterReadSession',
+  description: 'Read a read-only transcript page from one session on a connected DSH host through the MMDB Remote center.',
+  invocation: { kind: 'direct' },
+  parameters: [{
+    name: 'request',
+    description: 'Remote host, session, optional beforeSeq and maxMessages.',
+    wire: 'request',
+    source: 'json',
+    codec: remoteCenterHistoryRequestCodec,
+    strictCodec: remoteCenterHistoryRequestCodec,
   }],
   result: remoteCenterResultCodec,
 })
@@ -1390,6 +1415,7 @@ export const TYPERT = {
       REMOTE_CENTER_SAVE_DESCRIPTOR,
       REMOTE_CENTER_HOSTS_DESCRIPTOR,
       REMOTE_CENTER_SESSIONS_DESCRIPTOR,
+      REMOTE_CENTER_HISTORY_DESCRIPTOR,
       REMOTE_CENTER_PROMPT_DESCRIPTOR,
       REMOTE_CENTER_CANCEL_DESCRIPTOR,
       QUEUE_RESEND_MESSAGE_DESCRIPTOR,

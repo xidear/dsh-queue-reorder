@@ -17,6 +17,7 @@ import {
   QUEUE_RESEND_MESSAGE_DESCRIPTOR,
   QUEUE_READ_FILE_ATTACHMENT_DESCRIPTOR,
   QUEUE_REORDER_DESCRIPTOR,
+  REMOTE_CENTER_HISTORY_DESCRIPTOR,
   TYPERT,
 } from '../typert.host.js'
 import { runMechanicalChecks } from '../approval-mechanical.js'
@@ -2214,7 +2215,7 @@ test('resendMessage clears later turns or forks before the turn without mutating
 test('Typert manifest exposes a strict direct method with working codecs', () => {
   assert.equal(TYPERT.package, 'dsh-queue-reorder')
   assert.equal(TYPERT.face, 'host')
-  assert.equal(TYPERT.invocations.length, 28)
+  assert.equal(TYPERT.invocations.length, 29)
   assert.equal(TYPERT.invocations[0], QUEUE_REORDER_DESCRIPTOR)
   assert.equal(QUEUE_REORDER_DESCRIPTOR.invocation.kind, 'direct')
   assert.equal(QUEUE_REORDER_DESCRIPTOR.service, 'queueReorder')
@@ -2355,7 +2356,14 @@ test('Typert manifest exposes a strict direct method with working codecs', () =>
   assert.throws(() => deleteMessage.parameters[0].codec.create().parse({ sessionId: 's', messageId: 'm', target: 'assistant-reply', extra: true }), TypeError)
   assert.deepEqual(deleteMessage.result.create().parse({ deleted: true, turn: 2, removed: 3 }), { deleted: true, turn: 2, removed: 3 })
   assert.throws(() => deleteMessage.result.create().parse({ deleted: false }), TypeError)
-  const resendMessage = TYPERT.invocations[27]
+  const remoteCenterHistory = TYPERT.invocations[25]
+  assert.equal(remoteCenterHistory, REMOTE_CENTER_HISTORY_DESCRIPTOR)
+  assert.equal(remoteCenterHistory.method, 'remoteCenterReadSession')
+  assert.equal(remoteCenterHistory.parameters[0].codec.mode, 'strict')
+  assert.equal(remoteCenterHistory.parameters[0].strictCodec.mode, 'strict')
+  assert.deepEqual(remoteCenterHistory.parameters[0].codec.create().parse({ hostId: 'h1', sessionId: 's1', beforeSeq: 4, maxMessages: 20 }), { hostId: 'h1', sessionId: 's1', beforeSeq: 4, maxMessages: 20 })
+  assert.deepEqual(remoteCenterHistory.result.create().parse({ items: [], hasMore: false }), { items: [], hasMore: false })
+  const resendMessage = TYPERT.invocations[28]
   assert.equal(resendMessage, QUEUE_RESEND_MESSAGE_DESCRIPTOR)
   assert.equal(resendMessage.method, 'resendMessage')
   assert.equal(resendMessage.parameters[0].codec.mode, 'strict')
@@ -2406,6 +2414,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const slotRegistrations = []
   const sentTexts = []
   const openedSessions = []
+  const selectedPanels = []
   let draftInitializationRequest
   const createdDraftFiles = []
   const draftUploadFlags = []
@@ -2456,6 +2465,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
         }
       }
       if (name === 'uiWorkspace') return { openSession(id) { openedSessions.push(id) } }
+      if (name === 'layout') return { selectPanel(id) { selectedPanels.push(id) } }
       return undefined
     },
     remote: {
@@ -2583,6 +2593,7 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
     setRemoteCenterConfig: async (request) => ({ ok: true, value: { config: request, hostId: 'h1', status: { connected: true } } }),
     getRemoteCenterHosts: async () => ({ ok: true, value: { hosts: [], selfHostId: null } }),
     remoteCenterListSessions: async () => ({ ok: true, value: { items: [] } }),
+    remoteCenterReadSession: async (request) => ({ ok: true, value: { sessionId: request.sessionId, items: [], hasMore: false, cursor: null } }),
     remoteCenterSendPrompt: async () => ({ ok: true, value: { accepted: true } }),
     remoteCenterCancelSession: async () => ({ ok: true, value: { accepted: true } }),
     steer: async (request) => {
@@ -2616,14 +2627,14 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   }
   await plugin.apply(ctx)
   assert.equal(mounted.package, 'dsh-queue-reorder')
-  assert.equal(mounted.descriptors.length, 28)
+  assert.equal(mounted.descriptors.length, 29)
   assert.deepEqual(mounted.descriptors.map(descriptor => descriptor.method), [
     'move', 'edit', 'listMacros', 'saveMacro', 'deleteMacro', 'searchInSession', 'searchSessions', 'steer',
     'getWorkspaceDefaultModel', 'setWorkspaceDefaultModel', 'submitFirst',
     'getApprovalReviewSettings', 'setApprovalReviewSettings', 'readFileAttachment', 'getApprovalAnalysis',
     'getQueueSubmitSettings', 'setQueueSubmitSettings', 'deleteMessage', 'resendMessage',
     'getRemoteDeployment', 'setRemoteDeploymentConfig', 'deployRemoteDeployment',
-    'getRemoteCenter', 'setRemoteCenterConfig', 'getRemoteCenterHosts', 'remoteCenterListSessions', 'remoteCenterSendPrompt', 'remoteCenterCancelSession',
+    'getRemoteCenter', 'setRemoteCenterConfig', 'getRemoteCenterHosts', 'remoteCenterListSessions', 'remoteCenterReadSession', 'remoteCenterSendPrompt', 'remoteCenterCancelSession',
   ])
   assert.equal(mounted.descriptors[0].service, 'queueReorder')
   assert.equal(mounted.descriptors[0].method, 'move')
@@ -2706,12 +2717,14 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(menuActions[0].label, 'queueReorder:workspaceModel.menu')
   assert.equal(typeof menuActions[0].run, 'function')
   assert.deepEqual(slotInjections.map(injection => injection.slotName), [
-    'shell.overlay', 'settings.section', 'plugins.bundle.config',
+    'shell.overlay', 'settings.section', 'main', 'sidebar.panellist', 'plugins.bundle.config',
     'conversation.input.dock', 'conversation.input.left', 'conversation.input.dock', 'conversation.input.left',
     'conversation.chat.assistant-actions', 'conversation.chat.user-actions', 'conversation.chat.user-actions', 'conversation.input.dock', 'conversation.input.dock', 'conversation.approval.detail',
   ])
   const workspaceModelRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-workspace-default-model')
   const betterSectionRegistration = slotRegistrations.find(entry => entry.options.id === 'dsh-better')
+  const remoteSessionsPageRegistration = slotRegistrations.find(entry => entry.options.name === 'main')
+  const remoteSessionsIconRegistration = slotRegistrations.find(entry => entry.options.name === 'sidebar.panellist')
   const bundleConfigRegistration = slotRegistrations.find(entry => entry.options.name === 'plugins.bundle.config')
   const queueRegistration = slotRegistrations.find(entry => entry.options.id === 'queue')
   const macroRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.input.left')
@@ -2719,6 +2732,18 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   const triggerRegistration = slotRegistrations.find(entry => entry.options.id === 'queue-reorder-search-trigger')
   const approvalDetailRegistration = slotRegistrations.find(entry => entry.options.name === 'conversation.approval.detail')
   assert.ok(betterSectionRegistration)
+  assert.ok(remoteSessionsPageRegistration)
+  assert.ok(remoteSessionsIconRegistration)
+  assert.equal(remoteSessionsPageRegistration.options.key, 'mmdb-remote-sessions')
+  assert.equal(remoteSessionsIconRegistration.options.id, 'mmdb-remote-sessions')
+  assert.equal(remoteSessionsIconRegistration.options.order, 15)
+  assert.equal(remoteSessionsIconRegistration.options.label(), 'queueReorder:remoteSession.panel')
+  const remoteSessionsInjected = remoteSessionsPageRegistration.options.inject()
+  assert.equal(typeof remoteSessionsInjected.readRemoteCenterSession, 'function')
+  assert.equal(typeof remoteSessionsInjected.openLocalSession, 'function')
+  remoteSessionsInjected.openRemoteSessions()
+  assert.deepEqual(selectedPanels, ['mmdb-remote-sessions'])
+  assert.deepEqual(await remoteSessionsInjected.readRemoteCenterSession({ hostId: 'h1', sessionId: 's1' }), { sessionId: 's1', items: [], hasMore: false, cursor: null })
   assert.ok(bundleConfigRegistration)
   assert.ok(queueRegistration)
   assert.ok(macroRegistration)
@@ -2818,6 +2843,10 @@ test('the Client factory mounts the matching Remote and replaces the queue dock'
   assert.equal(openedSessions.at(-1), 'session-child')
   assert.deepEqual(plugin.test.findUserMessageContent([{ type: 'event', event: { type: 'user/message', surfaceOp: 'append', data: { id: 'user-1', content: [{ type: 'text', text: 'hi' }] } } }], 'user-1'), [{ type: 'text', text: 'hi' }])
   assert.equal(plugin.test.messageEditAttachmentCount([{ type: 'image', attachment: {} }, { type: 'text', text: 'hi' }]), 1)
+  assert.equal(plugin.test.remoteNativeSessionUrl({ config: { centerUrl: 'http://center.test/' } }, { hostId: 'h1', webTunnel: true }, { sessionId: 's 1' }, 'self'), 'http://center.test/remote-ui-open/h1?session=s%201')
+  assert.equal(plugin.test.remoteNativeSessionUrl({ config: { centerUrl: 'http://center.test' } }, { hostId: 'h1', webTunnel: true }, { sessionId: 's1' }, 'h1'), '')
+  assert.equal(plugin.test.remoteNativeSessionUrl({ config: { centerUrl: 'http://center.test' } }, { hostId: 'h1', webTunnel: false }, { sessionId: 's1' }, 'self'), '')
+  assert.equal(plugin.test.remoteNativeSessionUrl({ config: { centerUrl: 'http://center.test' } }, { hostId: 'h1' }, { sessionId: 's1' }, 'self'), '')
   let deleteAttempts = 0
   const retriedDelete = await plugin.test.deleteMessageWithRetry(async () => {
     deleteAttempts += 1
@@ -3357,9 +3386,21 @@ test('MMDB Remote center member joins, heartbeats and executes remote list/promp
     const center = fakeRemoteCenter()
     const calls = []
     const controller = {
-      async list() { calls.push(['list']); return { items: [{ sessionId: 's1', cwd: '/w', running: false, updatedAt: 1 }] } },
+      async list() { calls.push(['list']); return { items: [{ sessionId: 's1', cwd: '/w', running: false, updatedAt: 1, projections: { kind: 'sequenced', asOfSeq: 2, values: { title: 'Remote title' } } }, { sessionId: 's-archived', cwd: '/w', running: false, updatedAt: 1, projections: { kind: 'sequenced', asOfSeq: 2, values: { title: 'Mnemon · Idle review' } } }] } },
+      async events(request) {
+        calls.push(['events', request])
+        return {
+          cursor: 3,
+          hasMore: false,
+          records: [
+            { type: 'event', event: { seq: 1, time: 10, type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] } } },
+            { type: 'event', event: { seq: 2, time: 11, type: 'assistant/message', surfaceOp: 'append', data: { message: { content: [{ type: 'text', text: 'world' }] } } } },
+          ],
+        }
+      },
       async prompt(request) { calls.push(['prompt', request]); return { accepted: true } },
       async cancel(request) { calls.push(['cancel', request]); return { accepted: true } },
+      archivedSessionIds: ['s-archived'],
     }
     const file = join(dir, 'remote-center.json')
     const member = createRemoteCenterMember({ file, fetchImpl: center.fetchImpl, sessionController: controller, heartbeatMs: 50 })
@@ -3370,12 +3411,29 @@ test('MMDB Remote center member joins, heartbeats and executes remote list/promp
     assert.ok(state.hostId)
     const listPromise = member.request(state.hostId, 'sessions.list')
     await member.tick()
-    assert.deepEqual(await listPromise, { items: [{ sessionId: 's1', cwd: '/w', running: false, agentAvailable: false, updatedAt: 1 }] })
+    assert.deepEqual(await listPromise, { items: [
+      { sessionId: 's1', cwd: '/w', running: false, agentAvailable: false, updatedAt: 1, title: 'Remote title' },
+      { sessionId: 's-archived', cwd: '/w', running: false, agentAvailable: false, updatedAt: 1, title: 'Mnemon · Idle review', archived: true },
+    ] })
+    const historyPromise = member.request(state.hostId, 'session.history', { sessionId: 's1' })
+    await member.tick()
+    assert.deepEqual(await historyPromise, {
+      sessionId: 's1', cursor: 3, hasMore: false,
+      items: [
+        { seq: 1, time: 10, role: 'user', text: 'hello', media: 0 },
+        { seq: 2, time: 11, role: 'assistant', text: 'world' },
+      ],
+    })
+    const historyCall = calls.find(call => call[0] === 'events')
+    assert.equal(historyCall[1].address.kind, 'session')
+    assert.equal(historyCall[1].address.sessionId, 's1')
+    assert.equal(historyCall[1].maxMessages, 30)
     const promptRequest = member.request(state.hostId, 'session.prompt', { sessionId: 's1', text: 'hello remote', mode: 'queue' })
     await member.tick()
     assert.deepEqual(await promptRequest, { accepted: true })
-    assert.equal(calls[1][1].content[0].text, 'hello remote')
-    assert.equal(typeof calls[1][1].requestId, 'string')
+    const promptCall = calls.find(call => call[0] === 'prompt')
+    assert.equal(promptCall[1].content[0].text, 'hello remote')
+    assert.equal(typeof promptCall[1].requestId, 'string')
     const saved = JSON.parse(await readFile(file, 'utf8'))
     assert.equal(saved.hostId, state.hostId)
     member.stop()
@@ -3391,6 +3449,29 @@ test('MMDB Remote center rejects invalid configuration without changing a saved 
   assert.throws(() => normalizeRemoteCenterConfig({ centerUrl: 'a.test', code: 'c' }), /must start with/)
   assert.throws(() => normalizeRemoteCenterConfig({ centerUrl: 'http://a.test', code: '' }), /code is required/)
   assert.throws(() => normalizeRemoteCenterConfig({ centerUrl: 'http://a.test', code: 'c', extra: 1 }), /unexpected/)
+})
+
+test('MMDB Remote center transcript summarizer keeps readable messages and clips heavy tool text', async () => {
+  const { summarizeRemoteHistory, summarizeRemoteSession } = await import('../remote-center.js')
+  const summary = summarizeRemoteSession({ sessionId: 's1', running: true, updatedAt: 5, projections: { values: { title: '修复登录流程' } } })
+  assert.equal(summary.title, '修复登录流程')
+  assert.equal(summarizeRemoteSession({ sessionId: 's2' }).title, undefined)
+  const records = [
+    { type: 'event', event: { seq: 1, time: 1, type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '查一下' }, { type: 'image' }] } } },
+    { type: 'event', event: { seq: 2, time: 2, type: 'user/message', surfaceOp: 'append', data: { source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: 'internal context' }] } } },
+    { type: 'event', event: { seq: 3, time: 3, type: 'assistant/message', surfaceOp: 'append', data: { message: { content: [{ type: 'reasoning', text: 'hidden reasoning' }, { type: 'text', text: '好的' }, { type: 'tool-call', id: 'c1', name: 'run_code', arguments: '{}' }] } } } },
+    { type: 'event', event: { seq: 4, time: 4, type: 'tool/call', data: { callId: 'c1', name: 'run_code', arguments: JSON.stringify({ code: 'x'.repeat(5000) }) } } },
+    { type: 'event', event: { seq: 5, time: 5, type: 'tool/result', data: { message: { toolCallId: 'c1', isError: true, content: [{ type: 'text', text: 'boom' }] } } } },
+    { type: 'event', event: { seq: 6, time: 6, type: 'user/message', surfaceOp: 'replace', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'old' }] } } },
+  ]
+  const transcript = summarizeRemoteHistory(records)
+  assert.deepEqual(transcript.items.map(item => item.role), ['user', 'assistant', 'tool-call', 'tool-result'])
+  assert.equal(transcript.items[0].text, '查一下')
+  assert.equal(transcript.items[0].media, 1)
+  assert.equal(transcript.items[1].text, '好的')
+  assert.match(transcript.items[2].text, /已截断/)
+  assert.equal(transcript.items[3].error, true)
+  assert.equal(transcript.omitted, 0)
 })
 
 test('MMDB Remote center Python server API joins hosts, queues commands and returns results', async () => {
@@ -3432,8 +3513,175 @@ test('MMDB Remote center Python server API joins hosts, queues commands and retu
     assert.equal(result.status, 'done')
     assert.equal(result.resultOk, true)
     assert.deepEqual(result.data, { items: [{ sessionId: 's1' }] })
+    const historyQueued = await post('/api/command', { hostId, type: 'session.history', payload: { sessionId: 's1' } })
+    assert.equal(historyQueued.status, 200)
+    assert.ok(historyQueued.body.id)
+    const secondBeat = await post('/api/heartbeat', { hostId })
+    assert.equal(secondBeat.body.commands.some(command => command.type === 'session.history'), true)
   } finally {
     child.kill('SIGTERM')
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('MMDB Remote center relays raw HTTP through the host native-UI tunnel', async () => {
+  const { spawn } = await import('node:child_process')
+  const { connect: connectTcp, createServer: createTcpServer } = await import('node:net')
+  const { createServer: createHttpServer } = await import('node:http')
+  const dir = await mkdtemp(join(tmpdir(), 'mmdb-ui-tunnel-'))
+  const port = await new Promise((resolve, reject) => {
+    const probe = createTcpServer()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => { const address = probe.address(); probe.close(() => resolve(address.port)) })
+  })
+  const child = spawn('python3', ['remote-assets/server.py', '--root', dir, '--port', String(port), '--bind', '127.0.0.1'], { cwd: process.cwd(), stdio: 'ignore' })
+  const base = `http://127.0.0.1:${port}`
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  let app
+  let hostSocket
+  const hostStreams = new Map()
+  try {
+    let up = false
+    for (let attempt = 0; attempt < 80 && !up; attempt++) {
+      try { up = (await fetch(base + '/health')).ok } catch { await wait(100) }
+    }
+    assert.equal(up, true, 'python center server did not start')
+    const joined = await (await fetch(base + '/api/join', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'CHANGE-ME-CENTER-CODE', name: 'tunnel-test', platform: 'test' }) })).json()
+    const hostId = joined.hostId
+    app = createHttpServer((request, response) => {
+      let body = ''
+      request.on('data', chunk => { body += chunk.toString('utf8') })
+      request.on('end', () => {
+        const payload = JSON.stringify({
+          method: request.method, url: request.url, cookie: request.headers.cookie,
+          host: request.headers.host, origin: request.headers.origin, site: request.headers['sec-fetch-site'], body,
+        })
+        response.writeHead(200, { 'content-type': 'application/json', 'x-tunnel-check': 'yes' })
+        response.end(payload)
+      })
+    })
+    await new Promise(resolve => app.listen(0, '127.0.0.1', resolve))
+    const appPort = app.address().port
+    hostSocket = new WebSocket(`ws://127.0.0.1:${port}/api/ui-tunnel?hostId=${hostId}&code=CHANGE-ME-CENTER-CODE`)
+    hostSocket.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data)
+      const stream = hostStreams.get(message.id)
+      if (message.t === 'open') {
+        const socket = connectTcp(appPort, '127.0.0.1')
+        hostStreams.set(message.id, socket)
+        socket.on('data', chunk => hostSocket.send(JSON.stringify({ t: 'data', id: message.id, b: chunk.toString('base64') })))
+        socket.on('close', () => hostSocket.send(JSON.stringify({ t: 'eof', id: message.id })))
+        socket.on('error', () => hostSocket.send(JSON.stringify({ t: 'eof', id: message.id })))
+      } else if (message.t === 'data') {
+        stream?.write(Buffer.from(message.b, 'base64'))
+      } else if (message.t === 'eof') {
+        stream?.end()
+      } else if (message.t === 'close') {
+        stream?.destroy()
+        hostStreams.delete(message.id)
+      }
+    })
+    await new Promise((resolve, reject) => {
+      hostSocket.addEventListener('open', resolve, { once: true })
+      hostSocket.addEventListener('error', reject, { once: true })
+    })
+    hostSocket.send(JSON.stringify({ t: 'hello', origin: `http://127.0.0.1:${appPort}`, cookie: 'dsh-auth-test=abc' }))
+    let hosts
+    for (let attempt = 0; attempt < 80; attempt++) {
+      hosts = await (await fetch(base + '/api/hosts')).json()
+      if (hosts.hosts.some(host => host.hostId === hostId && host.webTunnel === true)) break
+      await wait(10)
+    }
+    assert.equal(hosts.hosts.some(host => host.hostId === hostId && host.webTunnel === true), true)
+    const fetched = await fetch(base + `/remote-ui/${hostId}/api/test?x=1`)
+    assert.equal(fetched.status, 200)
+    assert.equal(fetched.headers.get('x-tunnel-check'), 'yes')
+    assert.deepEqual(await fetched.json(), {
+      method: 'GET', url: '/api/test?x=1', cookie: 'dsh-auth-test=abc',
+      host: `127.0.0.1:${appPort}`, origin: `http://127.0.0.1:${appPort}`, site: 'same-origin', body: '',
+    })
+    const posted = await fetch(base + `/remote-ui/${hostId}/submit?y=2`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: 'tunnel-body' })
+    assert.equal(posted.status, 200)
+    const echoed = await posted.json()
+    assert.equal(echoed.method, 'POST')
+    assert.equal(echoed.url, '/submit?y=2')
+    assert.equal(echoed.body, 'tunnel-body')
+    const opened = await (await fetch(base + `/remote-ui-open/${hostId}?session=session-abc`)).text()
+    assert.match(opened, /localStorage\.setItem\("dsh\.sessions\.current"/)
+    assert.ok(opened.includes(`/remote-ui/${hostId}/`))
+  } finally {
+    hostSocket?.close()
+    for (const socket of hostStreams.values()) socket.destroy()
+    if (app !== undefined) {
+      app.closeAllConnections?.()
+      await new Promise(resolve => app.close(resolve))
+    }
+    child.kill('SIGTERM')
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+test('local DSH Web connection exchanges its launch-token entry for a loopback cookie', async () => {
+  const { localDshWebConnection } = await import('../remote-web-tunnel.js')
+  const webServer = { getOrigin: () => 'http://127.0.0.1:43210' }
+  let seen
+  const ctx = {
+    get(name) { return name === 'webServer' ? webServer : undefined },
+    emit(target, event, base, entries) {
+      assert.equal(target, webServer)
+      assert.equal(event, 'webserver/entry-url')
+      assert.equal(base, 'http://127.0.0.1:43210/')
+      entries.push({ label: 'dsh web', url: 'http://127.0.0.1:43210/?token=process-token' })
+    },
+  }
+  const hello = await localDshWebConnection(ctx, {
+    fetchImpl: async (url, init) => {
+      seen = { url, init }
+      return new Response(null, { status: 303, headers: { 'set-cookie': 'dsh-auth-abc=xyz; Path=/; HttpOnly; SameSite=Strict' } })
+    },
+  })
+  assert.deepEqual(hello, { origin: 'http://127.0.0.1:43210', cookie: 'dsh-auth-abc=xyz' })
+  assert.equal(seen.url, 'http://127.0.0.1:43210/?token=process-token')
+  assert.equal(seen.init.redirect, 'manual')
+  assert.equal(await localDshWebConnection({ get: () => ({ getOrigin() { throw new Error('not listening') } }), emit() {} }), null)
+})
+
+test('remote web tunnel connects to the center and announces its loopback origin and cookie', async () => {
+  const { createRemoteWebTunnel } = await import('../remote-web-tunnel.js')
+  class FakeSocket {
+    static instances = []
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.listeners = new Map()
+      this.sent = []
+      FakeSocket.instances.push(this)
+    }
+    addEventListener(name, callback) {
+      if (!this.listeners.has(name)) this.listeners.set(name, [])
+      this.listeners.get(name).push(callback)
+    }
+    emit(name, event = {}) { for (const callback of this.listeners.get(name) ?? []) callback(event) }
+    send(text) { this.sent.push(JSON.parse(text)) }
+    open() { this.readyState = 1; this.emit('open') }
+    close() { this.readyState = 3; this.emit('close') }
+  }
+  const tunnel = createRemoteWebTunnel({
+    getCenterUrl: () => 'https://center.test',
+    getHostId: () => 'host-1',
+    getCode: () => 'code-1',
+    getLocalWeb: async () => ({ origin: 'http://127.0.0.1:43210', cookie: 'dsh-auth-abc=xyz' }),
+    WebSocketImpl: FakeSocket,
+  })
+  tunnel.start()
+  for (let index = 0; index < 50 && FakeSocket.instances.length === 0; index += 1) await new Promise(resolve => setTimeout(resolve, 5))
+  const socket = FakeSocket.instances.at(-1)
+  assert.ok(socket)
+  const url = new URL(socket.url)
+  assert.equal(url.protocol, 'wss:')
+  assert.equal(url.pathname, '/api/ui-tunnel')
+  assert.equal(url.searchParams.get('hostId'), 'host-1')
+  assert.equal(url.searchParams.get('code'), 'code-1')
+  socket.open()
+  assert.deepEqual(socket.sent.at(-1), { t: 'hello', origin: 'http://127.0.0.1:43210', cookie: 'dsh-auth-abc=xyz' })
+  tunnel.stop()
 })
