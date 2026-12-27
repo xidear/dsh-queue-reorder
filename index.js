@@ -8,6 +8,7 @@ import path from 'node:path'
 import { runMechanicalChecks } from './approval-mechanical.js'
 import { createRemoteDeploymentManager } from './remote-deploy.js'
 import { createRemoteCenterMember } from './remote-center.js'
+import { localDshWebConnection } from './remote-web-tunnel.js'
 
 const SERVICE_KEY = 'queueReorder'
 // Cordis uses this global symbol to recognise services whose methods read the
@@ -1011,6 +1012,9 @@ export function createQueueReorderService(ctx, options = {}) {
     fetchImpl: options.fetchImpl,
     heartbeatMs: options.remoteCenterHeartbeatMs,
     now: options.remoteCenterNow,
+    localWeb: options.remoteCenterLocalWeb ?? (() => localDshWebConnection(ctx, { fetchImpl: options.localWebFetchImpl ?? globalThis.fetch })),
+    webSocketImpl: options.remoteWebSocketImpl,
+    webTunnelWarn: options.remoteWebTunnelWarn,
     sessionController: {
       list: (request, signal) => ctx.sessionController.list(request, signal),
       events: (request, signal) => ctx.sessionController.events(request, signal),

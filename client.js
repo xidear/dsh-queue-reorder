@@ -473,7 +473,7 @@ window.__ModuleLoader__.load({
       'remoteCenter.openRemoteSessions': '打开远程会话',
       'remoteCenter.openRemoteSessionsHint': '所有 DSH 的会话和对话内容在左侧导航的「远程会话」里；这里是连接设置。',
       'remoteSession.panel': '远程会话',
-      'remoteSession.pageDesc': '本机和已连接 DSH 的会话都在这里：选一个会话就能看对话、发消息、停止回合。',
+      'remoteSession.pageDesc': '本机和已连接 DSH 的会话都在这里：新版远程主机直接在右侧显示完整 DSH 界面。',
       'remoteSession.hostsOnline': '{online}/{total} 台在线',
       'remoteSession.refreshAll': '刷新全部',
       'remoteSession.refreshTranscript': '刷新对话',
@@ -508,7 +508,7 @@ window.__ModuleLoader__.load({
       'remoteSession.running': '运行中',
       'remoteSession.openLocal': '用本机 DSH 原生会话页打开',
       'remoteSession.pickTitle': '从左侧选一个会话',
-      'remoteSession.pickHint': '本机会话会用 DSH 原生会话页打开；其他机器的会话会在这里显示对话内容，也可以直接发消息。',
+      'remoteSession.pickHint': '本机会话会用 DSH 原生会话页打开；其他已更新主机的会话会在右侧打开完整原生 DSH 界面，旧版主机回退为精简对话。',
       'remoteSession.loadingTranscript': '正在读取对话…',
       'remoteSession.transcriptFailed': '读取对话失败：{message}',
       'remoteSession.emptyTranscript': '这个会话还没有可显示的消息。',
@@ -940,7 +940,7 @@ window.__ModuleLoader__.load({
       'remoteCenter.openRemoteSessions': 'Open remote sessions',
       'remoteCenter.openRemoteSessionsHint': 'All DSH sessions and transcripts live in the sidebar entry “Remote sessions”; this is the connection setup.',
       'remoteSession.panel': 'Remote sessions',
-      'remoteSession.pageDesc': 'Local and connected DSH sessions in one place: pick one to read the conversation, send a message and stop a turn.',
+      'remoteSession.pageDesc': 'Local and connected DSH sessions in one place: updated remote hosts show their full DSH interface on the right.',
       'remoteSession.hostsOnline': '{online}/{total} hosts online',
       'remoteSession.refreshAll': 'Refresh all',
       'remoteSession.refreshTranscript': 'Refresh chat',
@@ -975,7 +975,7 @@ window.__ModuleLoader__.load({
       'remoteSession.running': 'running',
       'remoteSession.openLocal': 'Open in the native local DSH conversation',
       'remoteSession.pickTitle': 'Pick a session on the left',
-      'remoteSession.pickHint': 'Local sessions open in the native DSH conversation; sessions on other machines show their transcript here and can be messaged directly.',
+      'remoteSession.pickHint': 'Local sessions open in the native DSH conversation; updated remote hosts open their full native DSH interface on the right, while older hosts fall back to a compact transcript.',
       'remoteSession.loadingTranscript': 'Reading the conversation…',
       'remoteSession.transcriptFailed': 'Could not read the conversation: {message}',
       'remoteSession.emptyTranscript': 'This session has no visible messages yet.',
@@ -5430,6 +5430,7 @@ window.__ModuleLoader__.load({
       '.dsh-queue-reorder-remoteError{margin:4px;font-size:12px;line-height:18px;color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;}',
       '.dsh-queue-reorder-remoteLoading{margin:8px 4px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary);}',
       '.dsh-queue-reorder-remoteConversation{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;}',
+      '.dsh-queue-reorder-remoteNative{display:block;width:100%;height:100%;min-height:0;flex:1;border:0;background:var(--dsw-alias-bg-base);}',
       '.dsh-queue-reorder-remoteWelcome{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px;text-align:center;color:var(--dsw-alias-label-tertiary);}',
       '.dsh-queue-reorder-remoteWelcomeMark{display:flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:999px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);}',
       '.dsh-queue-reorder-remoteWelcome h2{margin:4px 0 0;font-size:16px;font-weight:600;color:var(--dsw-alias-label-secondary);}',
@@ -5538,6 +5539,15 @@ window.__ModuleLoader__.load({
       return parts.length > 0 ? parts[parts.length - 1] : cwd
     }
 
+    function remoteNativeSessionUrl(center, host, selected, selfHostId) {
+      if (center === null || center === undefined || host === null || host === undefined || selected === null) return ''
+      if (host.hostId === selfHostId || host.webTunnel !== true) return ''
+      const base = center.config?.centerUrl
+      if (typeof base !== 'string' || base === '') return ''
+      return base.replace(/\/+$/, '') + '/remote-ui-open/' + encodeURIComponent(host.hostId)
+        + '?session=' + encodeURIComponent(selected.sessionId)
+    }
+
     function RemoteSessionsPage(props) {
       const t = props.t
       const [center, setCenter] = useState(null)
@@ -5580,6 +5590,8 @@ window.__ModuleLoader__.load({
 
       const selfHostId = center !== null && center !== undefined && typeof center.hostId === 'string' ? center.hostId : ''
       const joined = selfHostId !== ''
+      const selectedHost = selected === null || hosts === null ? null : hosts.find(host => host.hostId === selected.hostId) ?? null
+      const nativeUrl = remoteNativeSessionUrl(center, selectedHost, selected, selfHostId)
 
       useEffect(() => {
         if (!joined) return undefined
@@ -5661,7 +5673,7 @@ window.__ModuleLoader__.load({
       }, [expandedWorkspaces])
 
       useEffect(() => {
-        if (selected === null) return undefined
+        if (selected === null || nativeUrl !== '') return undefined
         const hostId = selected.hostId
         const sessionId = selected.sessionId
         const key = remoteTranscriptCacheKey(hostId, sessionId)
@@ -5701,10 +5713,10 @@ window.__ModuleLoader__.load({
           if (requestSeq === transcriptRequestSeqRef.current) transcriptFetchingRef.current = ''
         })
         return () => { alive = false }
-      }, [selected?.hostId, selected?.sessionId, refreshToken])
+      }, [selected?.hostId, selected?.sessionId, refreshToken, nativeUrl])
 
       useEffect(() => {
-        if (selected === null) return undefined
+        if (selected === null || nativeUrl !== '') return undefined
         const timer = setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return
           const key = remoteTranscriptCacheKey(selected.hostId, selected.sessionId)
@@ -5715,7 +5727,7 @@ window.__ModuleLoader__.load({
           setRefreshToken(value => value + 1)
         }, 5000)
         return () => clearInterval(timer)
-      }, [selected?.hostId, selected?.sessionId])
+      }, [selected?.hostId, selected?.sessionId, nativeUrl])
 
       useEffect(() => {
         if (transcript === null || transcript.status !== 'ready' || autoScrollRef.current !== true) return
@@ -5833,7 +5845,6 @@ window.__ModuleLoader__.load({
       const onlineCount = hosts === null ? 0 : hosts.filter(host => host.online === true).length
       const selectedMeta = selected === null || sessionsByHost[selected.hostId] === undefined
         ? null : (sessionsByHost[selected.hostId].items ?? []).find(session => session.sessionId === selected.sessionId) ?? null
-      const selectedHost = selected === null || hosts === null ? null : hosts.find(host => host.hostId === selected.hostId) ?? null
       const selectedTitle = selected === null ? ''
         : (selectedMeta !== null ? remoteSessionRowTitle(selectedMeta, t) : (remoteSessionFirstPrompt(transcript) || t('remoteSession.untitled')))
 
@@ -6035,7 +6046,7 @@ window.__ModuleLoader__.load({
                   : h('div', { className: 'dsh-queue-reorder-remoteHostList' }, orderedHosts.map(renderHost)),
             )
 
-      const conversation = selected === null
+      const legacyConversation = selected === null
         ? h('div', { className: 'dsh-queue-reorder-remoteWelcome' },
             h('div', { className: 'dsh-queue-reorder-remoteWelcomeMark' }, h(RemoteSessionsIcon, { size: 30 })),
             h('h2', null, t('remoteSession.pickTitle')),
@@ -6102,6 +6113,18 @@ window.__ModuleLoader__.load({
               actionError !== '' ? h('p', { className: 'dsh-queue-reorder-remoteError', role: 'alert' }, actionError) : null,
             ),
           )
+
+      const conversation = nativeUrl !== ''
+        ? h('iframe', {
+            key: nativeUrl + '\u0000' + String(refreshToken),
+            className: 'dsh-queue-reorder-remoteNative',
+            src: nativeUrl,
+            title: selectedHost === null ? t('remoteSession.panel') : (selectedHost.name || selectedHost.hostId),
+            'data-mmdb-remote-native': '1',
+            allow: 'clipboard-read; clipboard-write; fullscreen',
+            allowFullScreen: true,
+          })
+        : legacyConversation
 
       return h('div', { className: 'dsh-queue-reorder-remotePage', 'data-mmdb-remote-page': '1' },
         h('style', null, REMOTE_SESSIONS_CSS),
@@ -7447,7 +7470,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'locale', 'sessions', 'conversation', 'uiConversation', 'contextMenus'],
       apply,
-      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, queueEditReturnStep, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY, findUserMessageContent, messageEditAttachmentCount, deleteMessageWithRetry, RemoteSessionsPage, RemoteSessionsIcon },
+      test: { createDoubleEnterGate, DOUBLE_ENTER_WINDOW_MS, decodeBase64Bytes, canEditQueueInComposer, queueEditReturnStep, describeApprovalCall, shouldCloseMacroOnEscape, findMacroForDraft, isMacroTriggerEnter, approvalCallRoot, reorderDraftAttachmentIds, normalizeRemoteEnhancements, readRemoteEnhancementSettings, REMOTE_ENHANCEMENTS_DEFAULTS, REMOTE_ENHANCEMENTS_STORAGE_KEY, findUserMessageContent, messageEditAttachmentCount, deleteMessageWithRetry, remoteNativeSessionUrl, RemoteSessionsPage, RemoteSessionsIcon },
     }
   },
 })

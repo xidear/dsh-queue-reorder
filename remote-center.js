@@ -12,6 +12,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { createRemoteWebTunnel } from './remote-web-tunnel.js'
 
 export const MMDB_REMOTE_CENTER_CODE = 'CHANGE-ME-CENTER-CODE'
 export const REMOTE_CENTER_HEARTBEAT_MS = 3000
@@ -187,6 +188,16 @@ export function createRemoteCenterMember(options = {}) {
   let timer = null
   let ticking = false
   let started = false
+  const webTunnel = typeof options.localWeb === 'function'
+    ? createRemoteWebTunnel({
+        getCenterUrl: () => config?.centerUrl ?? '',
+        getHostId: () => hostId ?? '',
+        getCode: () => config?.code ?? '',
+        getLocalWeb: options.localWeb,
+        WebSocketImpl: options.webSocketImpl,
+        onWarn: options.webTunnelWarn,
+      })
+    : null
 
   try {
     const doc = JSON.parse(readFileSync(file, 'utf8'))
@@ -315,6 +326,7 @@ export function createRemoteCenterMember(options = {}) {
       timer = setInterval(() => { void tick() }, heartbeatMs)
       if (typeof timer.unref === 'function') timer.unref()
       void tick()
+      webTunnel?.start()
     }
   }
 
@@ -322,6 +334,7 @@ export function createRemoteCenterMember(options = {}) {
     if (timer !== null) clearInterval(timer)
     timer = null
     started = false
+    webTunnel?.stop()
   }
 
   return {
@@ -339,6 +352,7 @@ export function createRemoteCenterMember(options = {}) {
       await writeDoc()
       await join()
       start()
+      webTunnel?.restart()
       void tick()
       return this.getState()
     },
