@@ -26,6 +26,7 @@
 
 - 外层主机和会话目录继续用内存缓存：主机列表 5 秒轮询，会话列表按 hostId 缓存 15 秒，过期后后台刷新；它们只服务于左侧目录。
 - 原生远程界面加载中心的 `/remote-ui/<hostId>/`；选会话时 `/remote-ui-open/<hostId>?session=...` 先把 `dsh.sessions.current` 写入该中心的 localStorage，再跳进原生界面。这个预置页没有令牌或敏感数据。
+- 外层「刷新全部」只刷新主机/会话目录，不重载已经打开的原生 iframe；`webTunnel` 曾在本次页面会话中为 true 的主机，短暂断线重连时也不会把 iframe 切回旧 transcript。iframe 只在切换到另一个会话/主机时重新加载。
 - 中心对原生界面只做**原始字节隧道**：重建请求头（Host/Origin 改成本机回环来源，Cookie 由主机侧提供）后原样转发请求和响应字节。gzip、chunked、流式响应和 `/api/remote.mux` WebSocket 都保持端到端，原生 DSH 的实时更新和停止生成因此直接可用。
 - 旧版 transcript 回退仍保留原有 15 秒 TTL、5 秒轮询、`刷新对话`/`刷新全部` 和旧缓存逻辑；新版原生界面不使用它。
 - 缓存只在当前客户端进程内存里，不写 localStorage，不跨设备共享。
@@ -34,7 +35,7 @@
 
 - `remote-assets/server.py`：原中心 API 之外新增 `/api/ui-tunnel` 主机 WebSocket 通道、`/remote-ui/<hostId>/...` 原始 HTTP/WebSocket 隧道和 `/remote-ui-open/<hostId>` 选会话预置页；`/api/hosts` 增加 `webTunnel` 能力标记。
 - `remote-web-tunnel.js`：Host 侧发现 `webServer.getOrigin()`，通过 DSH 的 `webserver/entry-url` 事件取得本次进程的登录入口并换热成回环 Cookie；向中心建立隧道，用自己的本地 Tcp/TLS 连接把每个浏览器流接到本机 DSH Web server，断线自动重连。
-- `remote-center.js`：在原心跳/命令逻辑旁启动和停止 Web UI 隧道。
+- `remote-center.js`：在原心跳/命令逻辑旁启动和停止 Web UI 隧道。中心每 15 秒发 WebSocket Ping 和应用层 ping；45 秒没有收到任何帧就判为半开连接并断开，主机侧 45 秒没收到服务端消息也会重建连接。
 - `index.js`：把本机 DSH Web 信息注入 `createRemoteCenterMember`。
 - `client.js`：`RemoteSessionsPage` 注册到 `main` 的 `mmdb-remote-sessions` key 与 `sidebar.panellist` 图标；`host.webTunnel === true` 时右侧渲染原生 iframe，否则保留精简 transcript 回退。
 
@@ -48,6 +49,6 @@
 ## 验证
 
 - `node test/plugin.test.mjs`：73 pass（含标题、归档、本机启动入口/回环 Cookie、隧道 hello 与中心原始 HTTP 隧道集成断言）。
-- 2026-12-27 隔离真实 DSH（`0.3.0-rc.5`）：本地中心 + 两台隔离 DSH。远程会话页右侧成功加载原生界面，并选中了目标会话；模型选择菜单打开后有 10 个可选模型，插件按钮/流程宏弹窗存在，原生发送后 `停止生成` 可用并可成功停止；17 秒期间 iframe 的 window 标记保持不变（没有整页重载）；`/remote-ui/<hostId>/api/remote.mux` WebSocket 有实时帧，浏览器控制台错误 0。
+- 2026-12-27 隔离真实 DSH（`0.3.0-rc.5`）：本地中心 + 两台隔离 DSH。远程会话页右侧成功加载原生界面，并选中了目标会话；模型选择菜单打开后有 10 个可选模型，插件按钮/流程宏弹窗存在，原生发送后 `停止生成` 可用并可成功停止；点击外层「刷新全部」以及随后 47 秒空闲等待期间 iframe 的 window 标记始终不变（没有整页重载，ping/心跳保持连接）；`/remote-ui/<hostId>/api/remote.mux` WebSocket 有实时帧，浏览器控制台错误 0。
 - 2026-12-27 隔离 jsdom 冒烟：默认折叠、主机/工作区折叠、搜索展开、未命名会话提示、列表缓存复用、旧版 transcript 缓存/刷新、归档会话隐藏规则保持。
 - 1.11.0 在独立 worktree 开发并验证；未用本机运行实例测试，也未更新或重启它。

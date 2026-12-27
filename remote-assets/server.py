@@ -32,6 +32,8 @@ MAX_RESULTS = 300
 RESULT_TTL_MS = 10 * 60 * 1000
 WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 WS_MAX_MESSAGE = 128 * 1024 * 1024
+WS_PING_INTERVAL_SECONDS = 15
+WS_PING_TIMEOUT_SECONDS = 45
 HOST_LINKS = {}
 HOST_LINKS_LOCK = threading.Lock()
 REMOTE_UI_PATH = re.compile(r'^/remote-ui/([A-Za-z0-9_-]+)(/.*)?$')
@@ -95,6 +97,7 @@ class WebSocketConnection:
         self.reader = handler.rfile
         self.open = True
         self.send_lock = threading.Lock()
+        self.last_read_at = time.monotonic()
 
     @classmethod
     def accept(cls, handler):
@@ -141,6 +144,7 @@ class WebSocketConnection:
         payload = self._read_exact(length) if length else b''
         if mask is not None:
             payload = bytes(value ^ mask[index & 3] for index, value in enumerate(payload))
+        self.last_read_at = time.monotonic()
         return fin, opcode, payload
 
     def _write_frame_locked(self, opcode, payload):
@@ -164,6 +168,9 @@ class WebSocketConnection:
 
     def send_text(self, text):
         self._send_frame(1, text.encode('utf-8'))
+
+    def ping(self):
+        self._send_frame(9, b'qdr')
 
     def send_json(self, payload):
         self.send_text(json.dumps(payload, ensure_ascii=False, separators=(',', ':')))
@@ -252,6 +259,7 @@ class HostTunnel:
         self.cookie = ''
         self.streams = {}
         self.streams_lock = threading.Lock()
+        self.heartbeat_stop = threading.Event()
 
     def send_json(self, payload):
         self.websocket.send_json(payload)
@@ -298,7 +306,22 @@ class HostTunnel:
         elif kind in ('eof', 'close'):
             stream.push_end()
 
+    def _heartbeat(self):
+        while not self.heartbeat_stop.wait(WS_PING_INTERVAL_SECONDS):
+            if not self.alive:
+                break
+            if time.monotonic() - self.websocket.last_read_at > WS_PING_TIMEOUT_SECONDS:
+                self.close(1001, 'heartbeat timeout')
+                break
+            try:
+                self.websocket.ping()
+                self.websocket.send_json({'t': 'ping'})
+            except OSError:
+                self.close(1001, 'heartbeat failed')
+                break
+
     def run(self):
+        threading.Thread(target=self._heartbeat, name='mmdb-tunnel-' + self.host_id, daemon=True).start()
         try:
             while self.alive:
                 opcode, payload = self.websocket.read_message()
@@ -317,6 +340,7 @@ class HostTunnel:
         finally:
             self.alive = False
             self.ready = False
+            self.heartbeat_stop.set()
             with HOST_LINKS_LOCK:
                 if HOST_LINKS.get(self.host_id) is self:
                     del HOST_LINKS[self.host_id]
@@ -330,6 +354,7 @@ class HostTunnel:
     def close(self, code=1001, reason=''):
         if not self.alive:
             return
+        self.heartbeat_stop.set()
         self.websocket.close(code, reason)
 
 
