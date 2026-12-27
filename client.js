@@ -5578,6 +5578,8 @@ window.__ModuleLoader__.load({
       const loadsRef = useRef(new Set())
       const transcriptRequestSeqRef = useRef(0)
       const transcriptFetchingRef = useRef('')
+      // A previously native-capable host must not drop the iframe for a brief tunnel blip.
+      const nativeHostsRef = useRef(new Set())
 
       useEffect(() => {
         let alive = true
@@ -5590,8 +5592,15 @@ window.__ModuleLoader__.load({
 
       const selfHostId = center !== null && center !== undefined && typeof center.hostId === 'string' ? center.hostId : ''
       const joined = selfHostId !== ''
+      if (hosts !== null) {
+        for (const host of hosts) {
+          if (host.webTunnel === true) nativeHostsRef.current.add(host.hostId)
+        }
+      }
       const selectedHost = selected === null || hosts === null ? null : hosts.find(host => host.hostId === selected.hostId) ?? null
-      const nativeUrl = remoteNativeSessionUrl(center, selectedHost, selected, selfHostId)
+      const nativeHost = selectedHost !== null && (selectedHost.webTunnel === true || nativeHostsRef.current.has(selectedHost.hostId))
+        ? { ...selectedHost, webTunnel: true } : selectedHost
+      const nativeUrl = remoteNativeSessionUrl(center, nativeHost, selected, selfHostId)
 
       useEffect(() => {
         if (!joined) return undefined
@@ -6116,7 +6125,7 @@ window.__ModuleLoader__.load({
 
       const conversation = nativeUrl !== ''
         ? h('iframe', {
-            key: nativeUrl + '\u0000' + String(refreshToken),
+            key: nativeUrl,
             className: 'dsh-queue-reorder-remoteNative',
             src: nativeUrl,
             title: selectedHost === null ? t('remoteSession.panel') : (selectedHost.name || selectedHost.hostId),

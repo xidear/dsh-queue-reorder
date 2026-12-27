@@ -3,6 +3,8 @@ import { connect as connectTls } from 'node:tls'
 
 const RETRY_MIN_MS = 1000
 const RETRY_MAX_MS = 15000
+const WATCHDOG_INTERVAL_MS = 5000
+const SERVER_IDLE_TIMEOUT_MS = 45000
 
 function serviceOf(ctx, name) {
   if (ctx === null || ctx === undefined) return undefined
@@ -60,7 +62,11 @@ export function createRemoteWebTunnel(options) {
   let retryMs = RETRY_MIN_MS
   let generation = 0
   let localWeb = null
+  let watchdogTimer = null
+  let lastServerSeen = 0
   const streams = new Map()
+  const watchdogIntervalMs = options.watchdogIntervalMs ?? WATCHDOG_INTERVAL_MS
+  const serverIdleTimeoutMs = options.serverIdleTimeoutMs ?? SERVER_IDLE_TIMEOUT_MS
 
   function warn(message, error) {
     if (typeof options.onWarn === 'function') options.onWarn(message, error)
@@ -165,16 +171,34 @@ export function createRemoteWebTunnel(options) {
       url.searchParams.set('code', code)
       const ws = new WebSocketImpl(url.href)
       socket = ws
+      lastServerSeen = Date.now()
+      if (watchdogTimer !== null) clearInterval(watchdogTimer)
+      watchdogTimer = setInterval(() => {
+        if (!started || seq !== generation || socket !== ws) return
+        if (Date.now() - lastServerSeen <= serverIdleTimeoutMs) return
+        socket = null
+        generation += 1
+        if (watchdogTimer !== null) clearInterval(watchdogTimer)
+        watchdogTimer = null
+        try { ws.close() } catch { /* ignore */ }
+        closeStreams()
+        schedule()
+      }, watchdogIntervalMs)
+      if (typeof watchdogTimer.unref === 'function') watchdogTimer.unref()
       ws.addEventListener('open', () => {
         if (!started || seq !== generation) { try { ws.close() } catch { /* ignore */ } return }
+        lastServerSeen = Date.now()
         retryMs = RETRY_MIN_MS
         try { ws.send(JSON.stringify({ t: 'hello', origin: localWeb.origin, cookie: localWeb.cookie })) } catch (error) { warn('queue-reorder: remote web tunnel hello failed', error) }
       })
       ws.addEventListener('message', (event) => {
+        lastServerSeen = Date.now()
         if (started && seq === generation) receive(event.data)
       })
       ws.addEventListener('close', () => {
         if (socket === ws) socket = null
+        if (watchdogTimer !== null) clearInterval(watchdogTimer)
+        watchdogTimer = null
         closeStreams()
         if (started && seq === generation) schedule()
       })
@@ -198,6 +222,8 @@ export function createRemoteWebTunnel(options) {
       generation += 1
       if (retryTimer !== null) clearTimeout(retryTimer)
       retryTimer = null
+      if (watchdogTimer !== null) clearInterval(watchdogTimer)
+      watchdogTimer = null
       const ws = socket
       socket = null
       try { ws?.close() } catch { /* ignore */ }
